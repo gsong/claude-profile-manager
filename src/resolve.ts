@@ -1,0 +1,86 @@
+import { join } from "node:path";
+import type { ProfileConfig } from "./config.ts";
+import { CcpError } from "./errors.ts";
+
+/**
+ * Which profile a `claude` start runs under. `passthrough` means the caller
+ * set CLAUDE_CONFIG_DIR to a directory that is no listed profile, so ccp
+ * leaves the start alone.
+ */
+export type Resolution =
+	| { kind: "profile"; name: string }
+	| { kind: "passthrough" };
+
+export interface ResolveInput {
+	config: ProfileConfig;
+	env: Record<string, string | undefined>;
+	cwd: string;
+	home: string;
+}
+
+/** Picks the profile: the set CLAUDE_CONFIG_DIR, then the longest binding, then the default. */
+export function resolveProfile(input: ResolveInput): Resolution {
+	const { config, env, cwd, home } = input;
+	if (env.CLAUDE_CONFIG_DIR) {
+		return fromConfigDir(env.CLAUDE_CONFIG_DIR, config, home);
+	}
+	const binding = longestBinding(config, cwd, home);
+	if (binding === undefined) {
+		return listed(
+			config,
+			config.default,
+			`the default profile '${config.default}'`,
+		);
+	}
+	return listed(
+		config,
+		binding.name,
+		`the binding for ~/${binding.dir} names profile '${binding.name}', which`,
+	);
+}
+
+/** The directory that holds one profile's login, history and plugins. */
+export function profileDir(home: string, name: string): string {
+	return join(home, ".claude-profiles", name);
+}
+
+function fromConfigDir(
+	dir: string,
+	config: ProfileConfig,
+	home: string,
+): Resolution {
+	const name = Object.keys(config.profiles).find(
+		(name) => profileDir(home, name) === dir,
+	);
+	return name === undefined
+		? { kind: "passthrough" }
+		: { kind: "profile", name };
+}
+
+/** `name` as a profile, or an error starting with `subject` when the config lists no such profile. */
+function listed(
+	config: ProfileConfig,
+	name: string,
+	subject: string,
+): Resolution {
+	if (!(name in config.profiles)) {
+		throw new CcpError(`${subject} is not in config.toml`);
+	}
+	return { kind: "profile", name };
+}
+
+function longestBinding(
+	config: ProfileConfig,
+	cwd: string,
+	home: string,
+): { dir: string; name: string } | undefined {
+	let best: { dir: string; name: string; length: number } | undefined;
+	for (const [dir, name] of Object.entries(config.bindings)) {
+		const bound = join(home, dir);
+		const covers = cwd === bound || cwd.startsWith(`${bound}/`);
+		if (covers && bound.length > (best?.length ?? -1)) {
+			best = { dir, name, length: bound.length };
+		}
+	}
+	return best;
+}
