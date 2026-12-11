@@ -597,3 +597,28 @@ test("ccp move-records --path rewrites cwd in transcripts for paths that hold a 
 		`"cwd":${JSON.stringify(moved)}`,
 	);
 });
+
+test("ccp move-records moves the project dir named for the directory, even when its transcripts record an older path", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(appBound);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const app = join(harness.home, "src/app");
+	const older = join(harness.home, "old/app");
+	const folder = join(
+		profilePath(harness, "work"),
+		"projects",
+		projectDirName(app),
+	);
+	await mkdir(folder, { recursive: true });
+	await writeFile(
+		join(folder, "s1.jsonl"),
+		`${JSON.stringify({ type: "user", cwd: older, sessionId: "s1" })}\n`,
+	);
+
+	const result = await harness.run(["move-records", app, "--to", "client-a"]);
+
+	expect(result.stdout).toBe(
+		`work -> client-a  projects/${projectDirName(app)}\n`,
+	);
+});

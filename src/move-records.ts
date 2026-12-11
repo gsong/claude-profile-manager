@@ -183,11 +183,13 @@ async function planSource(
 	const sessions: string[] = [];
 	for (const name of await list(join(source, "projects"))) {
 		const transcripts = await readTranscripts(join(source, "projects", name));
-		// A dir with no transcript, such as one holding only memory, matches by
-		// its name alone. Names are lossy, so only an exact match counts.
+		// A dir matches when its name is the directory's, since /resume finds
+		// sessions by that name, even if its transcripts record an older path
+		// or none. Names are lossy, so below the directory only cwd counts.
 		const { cwd } = transcripts;
 		const matches =
-			cwd === undefined ? name === projectDirName(dir) : isAtOrBelow(cwd, dir);
+			name === projectDirName(dir) ||
+			(cwd !== undefined && isAtOrBelow(cwd, dir));
 		if (!matches) continue;
 		items.push({
 			item: `projects/${name}`,
