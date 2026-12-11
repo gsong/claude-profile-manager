@@ -1,0 +1,35 @@
+import { expect, test } from "bun:test";
+import packageJson from "../package.json" with { type: "json" };
+import { run } from "./harness.ts";
+
+test("--version prints the version from package.json", async () => {
+	expect(await run(["--version"])).toEqual({
+		exitCode: 0,
+		stdout: `${packageJson.version}\n`,
+		stderr: "",
+	});
+});
+
+test.each([["--help"], ["-h"]])("%s prints usage on stdout", async (flag) => {
+	const result = await run([flag]);
+
+	expect(result.exitCode).toBe(0);
+	expect(result.stderr).toBe("");
+	expect(result.stdout).toMatch(/^ {2}ccp <profile>/m);
+});
+
+test("an unknown flag is a usage error on stderr", async () => {
+	expect(await run(["--bogus"])).toEqual({
+		exitCode: 2,
+		stdout: "",
+		stderr: "ccp: unknown command '--bogus'\nRun 'ccp --help' for usage.\n",
+	});
+});
+
+test("no command is a usage error that shows the help on stderr", async () => {
+	const result = await run([]);
+
+	expect(result.exitCode).toBe(2);
+	expect(result.stdout).toBe("");
+	expect(result.stderr).toMatch(/^ {2}ccp <profile>/m);
+});
