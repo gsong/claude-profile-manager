@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch cancels that branch's older run, so a stuck or
+# superseded run never lingers. release.yml has no such block on purpose.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     # ccp targets macOS on Apple silicon, which macos-latest runs.
