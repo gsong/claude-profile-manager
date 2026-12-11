@@ -14,6 +14,8 @@ export interface ProfileConfig {
 	profiles: Record<string, ProfileEntry>;
 	/** Directory, relative to home, mapped to a profile name. */
 	bindings: Record<string, string>;
+	/** Items in ~/.claude, beyond the standard ones, that every profile links. */
+	shared?: string[];
 }
 
 /** The profile config directory, a clone of the private repo. */
@@ -33,5 +35,6 @@ export async function loadConfig(home: string): Promise<ProfileConfig> {
 		default: raw.default ?? "",
 		profiles: raw.profiles ?? {},
 		bindings: raw.bindings ?? {},
+		shared: raw.shared ?? [],
 	};
 }

@@ -20,6 +20,7 @@ test.each([["--help"], ["-h"]])("%s prints usage on stdout", async (flag) => {
 	expect(result.exitCode).toBe(0);
 	expect(result.stderr).toBe("");
 	expect(result.stdout).toMatch(/^ {2}ccp <profile>/m);
+	expect(result.stdout).toMatch(/^ {2}ccp new <profile>/m);
 });
 
 test("an unknown flag is a usage error on stderr", async () => {

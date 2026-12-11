@@ -2,6 +2,7 @@ import packageJson from "../package.json" with { type: "json" };
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { launchProfile, runShim } from "./launch.ts";
+import { newProfile } from "./new.ts";
 
 /** Runs one ccp command and returns its exit code. */
 export async function main(args: string[], ctx: Context): Promise<number> {
@@ -35,6 +36,9 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 		ctx.stdout.write(helpText());
 		return 0;
 	}
+	if (command === "new") {
+		return newProfile(rest, ctx);
+	}
 	if (command.startsWith("-")) {
 		throw new UsageError(`unknown command '${command}'`);
 	}
@@ -45,7 +49,11 @@ function helpText(): string {
 	return `ccp runs Claude Code under one profile per claude.ai account.
 
 Usage:
-  ccp <profile> [command...]
+  ccp <profile> [command...]  Run a command, claude by default, under a profile
+  ccp new <profile>           Make a profile's directory and link the shared config
+
+Started as claude (through the shim), ccp picks the profile itself and runs
+the real claude.
 
 Options:
   -h, --help  Show this help
