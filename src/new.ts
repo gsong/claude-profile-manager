@@ -1,6 +1,6 @@
 import { lstat, mkdir, readlink, symlink } from "node:fs/promises";
-import { join } from "node:path";
-import { loadConfig } from "./config.ts";
+import { dirname, join } from "node:path";
+import { isListed, loadConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf } from "./launch.ts";
@@ -34,7 +34,7 @@ export async function newProfile(
 	checkProfileName(name);
 	const home = homeOf(ctx);
 	const config = await loadConfig(home);
-	if (!(name in config.profiles)) {
+	if (!isListed(config, name)) {
 		throw new CcpError(
 			`no profile '${name}' in config.toml; add [profiles.${name}] with its org and label first`,
 		);
@@ -48,6 +48,7 @@ export async function newProfile(
 		const link = join(dir, item);
 		if (!(await exists(target))) continue;
 		if (!(await exists(link))) {
+			await mkdir(dirname(link), { recursive: true });
 			await symlink(target, link);
 		} else if ((await linkTarget(link)) !== target) {
 			conflicts.push(item);

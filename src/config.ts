@@ -18,6 +18,11 @@ export interface ProfileConfig {
 	shared?: string[];
 }
 
+/** Whether the config lists profile `name`. Object property names like `constructor` don't count. */
+export function isListed(config: ProfileConfig, name: string): boolean {
+	return Object.hasOwn(config.profiles, name);
+}
+
 /** The profile config directory, a clone of the private repo. */
 export function profileConfigDir(home: string): string {
 	return join(home, ".config", "claude-profiles");
@@ -30,7 +35,12 @@ export async function loadConfig(home: string): Promise<ProfileConfig> {
 	if (!(await file.exists())) {
 		throw new CcpError(`no profile config at ${path}`);
 	}
-	const raw = Bun.TOML.parse(await file.text()) as Partial<ProfileConfig>;
+	let raw: Partial<ProfileConfig>;
+	try {
+		raw = Bun.TOML.parse(await file.text()) as Partial<ProfileConfig>;
+	} catch (error) {
+		throw new CcpError(`can't parse ${path}: ${(error as Error).message}`);
+	}
 	return {
 		default: raw.default ?? "",
 		profiles: raw.profiles ?? {},

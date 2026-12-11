@@ -3,6 +3,7 @@ import {
 	access,
 	lstat,
 	mkdir,
+	readlink,
 	realpath,
 	rename,
 	symlink,
@@ -25,7 +26,15 @@ export async function installShim(
 	const shim = join(dir, "claude");
 	await mkdir(dir, { recursive: true });
 	const existing = await lstat(shim).catch(() => undefined);
-	if (existing !== undefined && !existing.isSymbolicLink()) {
+	if (existing?.isSymbolicLink()) {
+		// Replace only an earlier shim, never Claude's own claude link.
+		const target = await readlink(shim);
+		if (basename(target) !== "ccp") {
+			throw new CcpError(
+				`${shim} links to ${target}, not ccp; move it aside first`,
+			);
+		}
+	} else if (existing !== undefined) {
 		throw new CcpError(
 			`${shim} exists and isn't a symlink; move it aside first`,
 		);

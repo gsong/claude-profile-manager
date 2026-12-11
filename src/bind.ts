@@ -1,6 +1,6 @@
-import { writeFile } from "node:fs/promises";
+import { realpath, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { loadConfig, profileConfigDir } from "./config.ts";
+import { isListed, loadConfig, profileConfigDir } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf, spelledUnderHome } from "./launch.ts";
@@ -16,10 +16,16 @@ export async function bind(args: string[], ctx: Context): Promise<number> {
 	}
 	const home = homeOf(ctx);
 	const config = await loadConfig(home);
-	if (!(profile in config.profiles)) {
+	if (!isListed(config, profile)) {
 		throw new CcpError(`no profile '${profile}' in config.toml`);
 	}
-	const target = await spelledUnderHome(resolve(ctx.cwd, dir), home);
+	// The shim matches against process.cwd(), which resolves symlinks, so the
+	// binding must name the resolved directory too.
+	const typed = resolve(ctx.cwd, dir);
+	const real = await realpath(typed).catch(() => {
+		throw new CcpError(`can't bind ${typed}: no such directory`);
+	});
+	const target = await spelledUnderHome(real, home);
 	const key = relative(home, target);
 	if (key === "" || key.startsWith("..") || isAbsolute(key)) {
 		throw new CcpError(
@@ -38,7 +44,10 @@ export async function bind(args: string[], ctx: Context): Promise<number> {
 			`couldn't add the binding to config.toml safely; add ${JSON.stringify(key)} = ${JSON.stringify(profile)} under [bindings] by hand`,
 		);
 	}
-	await writeFile(path, edited);
+	// A new file renamed over the old one, so a failed write can't truncate it.
+	const partial = `${path}.${crypto.randomUUID()}`;
+	await writeFile(partial, edited);
+	await rename(partial, path);
 	const change =
 		before === undefined ? profile : `was ${before}, now ${profile}`;
 	ctx.stdout.write(`~/${key}: ${change}\n`);

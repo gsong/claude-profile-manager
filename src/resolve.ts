@@ -1,5 +1,5 @@
-import { join } from "node:path";
-import type { ProfileConfig } from "./config.ts";
+import { join, resolve } from "node:path";
+import { isListed, type ProfileConfig } from "./config.ts";
 import { CcpError } from "./errors.ts";
 
 /**
@@ -50,7 +50,7 @@ function fromConfigDir(
 	home: string,
 ): Resolution {
 	const name = Object.keys(config.profiles).find(
-		(name) => profileDir(home, name) === dir,
+		(name) => profileDir(home, name) === resolve(dir),
 	);
 	return name === undefined
 		? { kind: "passthrough" }
@@ -63,7 +63,7 @@ function listed(
 	name: string,
 	subject: string,
 ): Resolution {
-	if (!(name in config.profiles)) {
+	if (!isListed(config, name)) {
 		throw new CcpError(`${subject} is not in config.toml`);
 	}
 	return { kind: "profile", name };
@@ -76,7 +76,7 @@ function longestBinding(
 ): { dir: string; name: string } | undefined {
 	let best: { dir: string; name: string; length: number } | undefined;
 	for (const [dir, name] of Object.entries(config.bindings)) {
-		const bound = join(home, dir);
+		const bound = resolve(home, dir);
 		const covers = cwd === bound || cwd.startsWith(`${bound}/`);
 		if (covers && bound.length > (best?.length ?? -1)) {
 			best = { dir, name, length: bound.length };

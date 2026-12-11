@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readlink, symlink } from "node:fs/promises";
+import { mkdir, readlink, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHarness } from "./harness.ts";
 
@@ -88,3 +88,22 @@ test.each([[["--dir"]], [["--bogus"]], [["--dir", "a", "b"]]])(
 		});
 	},
 );
+
+test("install-shim refuses to replace a claude symlink that leads somewhere other than ccp", async () => {
+	await using harness = await createHarness();
+	await mkdir(join(harness.dir, "native-bin"));
+	const native = join(harness.dir, "native-bin/claude");
+	await symlink(harness.realClaude, native);
+
+	const result = await harness.run([
+		"install-shim",
+		"--dir",
+		join(harness.dir, "native-bin"),
+	]);
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe(
+		`ccp: ${native} links to ${harness.realClaude}, not ccp; move it aside first\n`,
+	);
+	expect(await readlink(native)).toBe(harness.realClaude);
+});

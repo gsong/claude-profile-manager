@@ -143,3 +143,22 @@ test("a broken overlay is an error naming its file when a merge needs it", async
 	expect(result.exitCode).toBe(1);
 	expect(result.stderr).toStartWith(`ccp: can't read overlay ${path}: `);
 });
+
+test("a --settings after -- is left for claude, not merged", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	const path = await harness.writeOverlay("work", overlay);
+
+	const result = await harness.run(["-p", "--", "--settings", "foo"], {
+		invokedAs: "claude",
+	});
+
+	expect(result.exec?.args).toEqual([
+		"--settings",
+		path,
+		"-p",
+		"--",
+		"--settings",
+		"foo",
+	]);
+});

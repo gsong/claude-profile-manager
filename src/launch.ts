@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
 import { access, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { ProfileConfig } from "./config.ts";
-import { loadConfig, profileConfigDir } from "./config.ts";
+import { isListed, loadConfig, profileConfigDir } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError } from "./errors.ts";
 import { profileDir, resolveProfile } from "./resolve.ts";
@@ -35,8 +35,7 @@ export async function launchProfile(
 ): Promise<number> {
 	const home = homeOf(ctx);
 	const config = await loadConfig(home);
-	const entry = config.profiles[name];
-	if (entry === undefined) {
+	if (!isListed(config, name)) {
 		throw new CcpError(`no profile '${name}' in config.toml`);
 	}
 	const [command = "claude", ...commandArgs] = args;
@@ -68,7 +67,7 @@ export async function runShim(args: string[], ctx: Context): Promise<number> {
 export function homeOf(ctx: Context): string {
 	const home = ctx.env.HOME;
 	if (!home) throw new CcpError("HOME is not set");
-	return home;
+	return resolve(home);
 }
 
 async function execClaude(
@@ -102,13 +101,15 @@ export async function spelledUnderHome(
 	return cwd;
 }
 
-/** The first executable `name` in PATH that isn't ccp itself, such as the shim. */
+/** The first executable `name` in PATH that isn't a ccp binary, such as a shim. */
 async function findOnPath(name: string, ctx: Context): Promise<string> {
 	const self = await realpath(ctx.self);
 	for (const dir of (ctx.env.PATH ?? "").split(":").filter(Boolean)) {
 		const path = join(dir, name);
 		if (!(await isExecutable(path))) continue;
-		if ((await realpath(path)) === self) continue;
+		// Another ccp copy's shim would exec back into a shim, never reaching claude.
+		const real = await realpath(path);
+		if (real === self || basename(real) === "ccp") continue;
 		return path;
 	}
 	throw new CcpError(`${name} is not on PATH`);

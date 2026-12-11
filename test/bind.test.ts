@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHarness, type Harness, twoProfiles } from "./harness.ts";
 
@@ -151,5 +151,34 @@ test("ccp bind to a profile config.toml doesn't list is an error", async () => {
 		exitCode: 1,
 		stderr: "ccp: no profile 'nope' in config.toml\n",
 	});
+	expect(await harness.readConfig()).toBe(twoProfiles);
+});
+
+test("ccp bind through a symlinked directory records the real directory, which the shim sees", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	await project(harness, "src/client-a");
+	await symlink(join(harness.home, "src/client-a"), join(harness.home, "ca"));
+
+	const result = await harness.run(["bind", "client-a", "ca"]);
+
+	expect(result.stdout).toBe("~/src/client-a: client-a\n");
+	const start = await harness.run([], {
+		invokedAs: "claude",
+		cwd: await realpath(join(harness.home, "ca")),
+	});
+	expect(start.exec?.env.CCP_PROFILE).toBe("client-a");
+});
+
+test("ccp bind refuses a directory that doesn't exist", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+
+	const result = await harness.run(["bind", "client-a", "src/nope"]);
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe(
+		`ccp: can't bind ${join(harness.home, "src/nope")}: no such directory\n`,
+	);
 	expect(await harness.readConfig()).toBe(twoProfiles);
 });

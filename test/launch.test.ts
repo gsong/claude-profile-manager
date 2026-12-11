@@ -164,3 +164,92 @@ test("a binding matches when the current directory is HOME's resolved path, as p
 
 	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
 });
+
+test("a CLAUDE_CONFIG_DIR spelled with a trailing slash still names its profile", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		env: {
+			CLAUDE_CONFIG_DIR: `${join(harness.home, ".claude-profiles/client-a")}/`,
+			ANTHROPIC_API_KEY: "k",
+		},
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
+	expect(result.exec?.env.ANTHROPIC_API_KEY).toBeUndefined();
+});
+
+test("a binding written with a trailing slash matches", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[bindings]\n"src/client-a/" = "client-a"\n`,
+	);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		cwd: join(harness.home, "src/client-a"),
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
+});
+
+test("bindings match when HOME ends with a slash", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[bindings]\n"src/client-a" = "client-a"\n`,
+	);
+	await mkdir(join(harness.home, "src/client-a"), { recursive: true });
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		cwd: await realpath(join(harness.home, "src/client-a")),
+		env: { HOME: `${harness.home}/` },
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
+});
+
+test("a config.toml that doesn't parse is a one-line error naming the file", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig('default = "work\n');
+
+	const result = await harness.run([], { invokedAs: "claude" });
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toStartWith(
+		`ccp: can't parse ${join(harness.home, ".config/claude-profiles/config.toml")}: `,
+	);
+	expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+});
+
+test("the shim skips a claude shim that leads to another ccp copy, so two installs can't exec each other", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	const otherCcp = await harness.addProgram("other-install", "ccp");
+	await mkdir(join(harness.dir, "other-shim"));
+	await symlink(otherCcp, join(harness.dir, "other-shim/claude"));
+	const ownShim = await harness.addShim("own-shim");
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		env: {
+			PATH: `${join(ownShim, "..")}:${join(harness.dir, "other-shim")}:${harness.realBin}`,
+		},
+	});
+
+	expect(result.exec?.path).toBe(harness.realClaude);
+});
+
+test("a profile name that is an Object property, such as constructor, isn't a listed profile", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+
+	const result = await harness.run(["constructor"]);
+
+	expect(result).toMatchObject({
+		exitCode: 1,
+		stderr: "ccp: no profile 'constructor' in config.toml\n",
+	});
+});

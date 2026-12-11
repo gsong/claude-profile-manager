@@ -160,3 +160,29 @@ test.each([["bind"], ["install-shim"], ["../escape"], ["Work"], ["-x"]])(
 		).toEqual([]);
 	},
 );
+
+test("ccp new links a shared item below a subdirectory, making its parent", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`shared = ["plugins/known.json"]\n${twoProfiles}`);
+	await addShared(harness, "plugins/known.json");
+	const dir = join(harness.home, ".claude-profiles/work");
+
+	const result = await harness.run(["new", "work"]);
+
+	expect(result.exitCode).toBe(0);
+	expect(await readlink(join(dir, "plugins/known.json"))).toBe(
+		join(harness.home, ".claude/plugins/known.json"),
+	);
+});
+
+test("ccp new treats an Object property name, such as constructor, as unlisted", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+
+	const result = await harness.run(["new", "constructor"]);
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toStartWith(
+		"ccp: no profile 'constructor' in config.toml",
+	);
+});

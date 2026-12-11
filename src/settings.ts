@@ -34,6 +34,11 @@ function splitSettings(args: string[]): {
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index] as string;
 		const next = args[index + 1];
+		// Everything after -- belongs to claude as plain arguments.
+		if (arg === "--") {
+			rest.push(...args.slice(index));
+			break;
+		}
 		if (arg === "--settings" && next !== undefined) {
 			callerSettings.push(next);
 			index++;
