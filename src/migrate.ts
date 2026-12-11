@@ -1,16 +1,22 @@
-import {
-	cp,
-	mkdir,
-	readdir,
-	readFile,
-	stat,
-	writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf } from "./launch.ts";
+import {
+	counted,
+	isDir,
+	list,
+	mergeHistory,
+	mergeState,
+	type ProjectState,
+	parseLine,
+	projectDirName,
+	readJson,
+	readLines,
+	readTranscripts,
+} from "./records.ts";
 import { profileDir, profileForDir } from "./resolve.ts";
 
 /**
@@ -128,14 +134,6 @@ interface Plan {
 	leftBehind: string[];
 }
 
-/** The path-keyed parts of a .claude.json. */
-interface ProjectState {
-	/** Settings Claude keeps per project path, such as allowed tools and trust. */
-	projects: Record<string, unknown>;
-	/** Each GitHub repo, mapped to the local paths that hold it. */
-	githubRepoPaths: Record<string, string[]>;
-}
-
 /** Where migrate reads from: a config dir and the .claude.json that goes with it. */
 interface Source {
 	dir: string;
@@ -207,32 +205,6 @@ async function splitState(
 	return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Adds `state` to the .claude.json at `path`. Entries the file already has win. */
-async function mergeState(path: string, state: ProjectState): Promise<void> {
-	const current = (await readJson(path)) ?? {};
-	const repos = { ...(current.githubRepoPaths as Record<string, string[]>) };
-	for (const [repo, dirs] of Object.entries(state.githubRepoPaths)) {
-		repos[repo] = [...new Set([...(repos[repo] ?? []), ...dirs])];
-	}
-	const merged = {
-		...current,
-		projects: { ...state.projects, ...(current.projects as object) },
-		githubRepoPaths: repos,
-	};
-	await writeFile(path, `${JSON.stringify(merged, null, 2)}\n`, {
-		mode: 0o600,
-	});
-}
-
-/** The JSON object in the file at `path`, or undefined when there's no file. */
-async function readJson(
-	path: string,
-): Promise<Record<string, unknown> | undefined> {
-	const file = Bun.file(path);
-	if (!(await file.exists())) return undefined;
-	return (await file.json()) as Record<string, unknown>;
-}
-
 /** The lines of a history.jsonl, grouped by the profile for their `project`. */
 async function splitHistory(
 	path: string,
@@ -249,16 +221,6 @@ async function splitHistory(
 	return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Adds `lines` to the history file at `path`, drops repeats, and sorts it by timestamp. */
-async function mergeHistory(path: string, lines: string[]): Promise<void> {
-	const merged = [...new Set([...(await readLines(path)), ...lines])];
-	const time = (line: string) => Number(parseLine(line)?.timestamp ?? 0);
-	merged.sort((a, b) => time(a) - time(b));
-	await writeFile(path, merged.map((line) => `${line}\n`).join(""), {
-		mode: 0o600,
-	});
-}
-
 /**
  * The profile for a project dir whose transcripts record no cwd. Claude names
  * the dir after its path, with each `/` and `.` turned into `-`, so this
@@ -272,36 +234,13 @@ function profileForProjectName(
 ): string {
 	let best: { profile: string; length: number } | undefined;
 	for (const [dir, profile] of Object.entries(config.bindings)) {
-		const encoded = resolve(home, dir).replace(/[/.]/g, "-");
+		const encoded = projectDirName(resolve(home, dir));
 		const covers = name === encoded || name.startsWith(`${encoded}-`);
 		if (covers && encoded.length > (best?.length ?? -1)) {
 			best = { profile, length: encoded.length };
 		}
 	}
 	return best?.profile ?? config.default;
-}
-
-/** The session ids of a project dir's transcripts, and the first cwd they record. */
-async function readTranscripts(
-	dir: string,
-): Promise<{ sessions: string[]; cwd?: string }> {
-	const sessions: string[] = [];
-	let cwd: string | undefined;
-	for (const file of await list(dir)) {
-		if (!file.endsWith(".jsonl")) continue;
-		sessions.push(file.slice(0, -".jsonl".length));
-		cwd ??= await firstCwd(join(dir, file));
-	}
-	return { sessions, cwd };
-}
-
-/** The first `cwd` field in a transcript's lines. */
-async function firstCwd(path: string): Promise<string | undefined> {
-	for (const line of (await readFile(path, "utf8")).split("\n")) {
-		const cwd = parseLine(line)?.cwd;
-		if (typeof cwd === "string") return cwd;
-	}
-	return undefined;
 }
 
 /** Copies each file under `from` to `to`, unless `to` already has a copy at least as new. */
@@ -324,43 +263,5 @@ async function isAsNew(path: string, than: string): Promise<boolean> {
 		return (await stat(path)).mtimeMs >= (await stat(than)).mtimeMs;
 	} catch {
 		return false;
-	}
-}
-
-/** The non-empty lines of the file at `path`, or none when it doesn't exist. */
-async function readLines(path: string): Promise<string[]> {
-	try {
-		return (await readFile(path, "utf8")).split("\n").filter(Boolean);
-	} catch {
-		return [];
-	}
-}
-
-/** The sorted entry names in `dir`, or none when it doesn't exist. */
-async function list(dir: string): Promise<string[]> {
-	try {
-		return (await readdir(dir)).sort();
-	} catch {
-		return [];
-	}
-}
-
-function counted(count: number, noun: string): string {
-	return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-async function isDir(path: string): Promise<boolean> {
-	try {
-		return (await stat(path)).isDirectory();
-	} catch {
-		return false;
-	}
-}
-
-function parseLine(line: string): Record<string, unknown> | undefined {
-	try {
-		return JSON.parse(line) as Record<string, unknown>;
-	} catch {
-		return undefined;
 	}
 }

@@ -53,8 +53,11 @@ export interface Harness extends AsyncDisposable {
 	readConfig(): Promise<string>;
 	/** Writes a profile's overlay and gives its path. */
 	writeOverlay(profile: string, settings: object): Promise<string>;
-	/** Makes an executable `name` in a new or existing directory `bin` under the harness. */
-	addProgram(bin: string, name: string): Promise<string>;
+	/**
+	 * Makes an executable `name` in a new or existing directory `bin` under
+	 * the harness. `script` is its shell body, which does nothing by default.
+	 */
+	addProgram(bin: string, name: string, script?: string): Promise<string>;
 	/** The harness's temporary directory, which holds everything else. */
 	dir: string;
 	/** Makes `bin/claude` a symlink to ccp, as `ccp install-shim` would. */
@@ -89,10 +92,10 @@ export async function createHarness(): Promise<Harness> {
 	await mkdir(join(configDir, "overlays"), { recursive: true });
 	await mkdir(tmp);
 
-	const addProgram = async (bin: string, name: string) => {
+	const addProgram = async (bin: string, name: string, script = "") => {
 		await mkdir(join(dir, bin), { recursive: true });
 		const path = join(dir, bin, name);
-		await writeFile(path, "#!/bin/sh\n");
+		await writeFile(path, `#!/bin/sh\n${script}`);
 		await chmod(path, 0o755);
 		return path;
 	};

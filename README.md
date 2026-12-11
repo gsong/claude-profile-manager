@@ -64,6 +64,7 @@ When the shim isn't the first `claude` on your PATH, `ccp install-shim` prints a
 - `ccp new <profile>` creates the profile directory and its symlinks. The profile must already be in `config.toml`.
 - `ccp bind <profile> [dir]` binds a directory to a profile.
 - `ccp migrate [--from <dir>] [--apply]` copies history out of an existing `~/.claude`, or another config dir, into the profiles. It splits transcripts, `file-history`, `history.jsonl` and the per-project entries in `.claude.json` by binding. Anything unbound goes to the default profile. Without `--apply` it prints the plan and copies nothing. It never changes the source, and when a file exists on both sides the newer copy wins.
+- `ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]` moves a directory's records out of the other profiles into one profile. Use it after `ccp bind` changes the binding of a directory that already has sessions, or after a repo moves to a path bound to another profile. It moves the directory's transcripts, their `file-history`, its `history.jsonl` lines and its `.claude.json` entries, along with those of every directory below it. With `--path`, every record is renamed to the new path, the `cwd` in each transcript line included. Without `--apply` it prints the plan and moves nothing. It refuses to move while a `claude` session runs in either path.
 - `ccp install-shim` puts the `claude` shim on your PATH.
 
 ## Status line

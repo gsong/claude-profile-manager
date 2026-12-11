@@ -5,6 +5,7 @@ import { CcpError, UsageError } from "./errors.ts";
 import { installShim } from "./install-shim.ts";
 import { launchProfile, runShim } from "./launch.ts";
 import { migrate } from "./migrate.ts";
+import { moveRecords } from "./move-records.ts";
 import { newProfile } from "./new.ts";
 
 /** Runs one ccp command and returns its exit code. */
@@ -48,6 +49,9 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 	if (command === "migrate") {
 		return migrate(rest, ctx);
 	}
+	if (command === "move-records") {
+		return moveRecords(rest, ctx);
+	}
 	if (command === "new") {
 		return newProfile(rest, ctx);
 	}
@@ -67,6 +71,10 @@ Usage:
   ccp migrate [--from <dir>] [--apply]
                                  Copy history from ~/.claude, or <dir>, into the
                                  profiles by binding; without --apply, only show the plan
+  ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]
+                                 Move the records of a dir, and of the dirs below it,
+                                 into a profile, renamed to <new dir> when given;
+                                 without --apply, only show the plan
   ccp install-shim [--dir <dir>] Put the claude shim in a dir, ~/.local/share/ccp/bin by default
 
 Started as claude (through the shim), ccp picks the profile itself and runs
