@@ -2,6 +2,7 @@ import {
 	chmod,
 	mkdir,
 	mkdtemp,
+	readFile,
 	rm,
 	symlink,
 	writeFile,
@@ -46,6 +47,8 @@ export interface Harness extends AsyncDisposable {
 	realClaude: string;
 	/** Writes `config.toml` in the profile config. */
 	writeConfig(toml: string): Promise<void>;
+	/** Reads `config.toml` from the profile config. */
+	readConfig(): Promise<string>;
 	/** Writes a profile's overlay and gives its path. */
 	writeOverlay(profile: string, settings: object): Promise<string>;
 	/** Makes an executable `name` in a new or existing directory `bin` under the harness. */
@@ -102,6 +105,9 @@ export async function createHarness(): Promise<Harness> {
 		addProgram,
 		async writeConfig(toml) {
 			await writeFile(join(configDir, "config.toml"), toml);
+		},
+		async readConfig() {
+			return readFile(join(configDir, "config.toml"), "utf8");
 		},
 		async writeOverlay(profile, settings) {
 			const path = join(configDir, "overlays", `${profile}.json`);

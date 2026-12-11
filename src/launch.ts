@@ -92,7 +92,10 @@ async function execClaude(
  * can match bindings. process.cwd() gives the resolved path, while HOME may run
  * through a symlink, such as macOS's /var to /private/var.
  */
-async function spelledUnderHome(cwd: string, home: string): Promise<string> {
+export async function spelledUnderHome(
+	cwd: string,
+	home: string,
+): Promise<string> {
 	const realHome = await realpath(home).catch(() => home);
 	if (cwd === realHome) return home;
 	if (cwd.startsWith(`${realHome}/`)) return home + cwd.slice(realHome.length);

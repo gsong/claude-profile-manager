@@ -1,4 +1,5 @@
 import packageJson from "../package.json" with { type: "json" };
+import { bind } from "./bind.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { launchProfile, runShim } from "./launch.ts";
@@ -36,6 +37,9 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 		ctx.stdout.write(helpText());
 		return 0;
 	}
+	if (command === "bind") {
+		return bind(rest, ctx);
+	}
 	if (command === "new") {
 		return newProfile(rest, ctx);
 	}
@@ -51,6 +55,7 @@ function helpText(): string {
 Usage:
   ccp <profile> [command...]  Run a command, claude by default, under a profile
   ccp new <profile>           Make a profile's directory and link the shared config
+  ccp bind <profile> [dir]    Bind a directory, the current one by default, to a profile
 
 Started as claude (through the shim), ccp picks the profile itself and runs
 the real claude.
