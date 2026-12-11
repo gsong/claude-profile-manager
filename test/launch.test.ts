@@ -100,6 +100,7 @@ test("started as claude with a CLAUDE_CONFIG_DIR outside the profiles, ccp passe
 	expect(result.exec?.env).toEqual({
 		HOME: harness.home,
 		PATH: harness.realBin,
+		TMPDIR: harness.tmp,
 		...env,
 	});
 });

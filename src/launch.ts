@@ -6,6 +6,7 @@ import { loadConfig, profileConfigDir } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError } from "./errors.ts";
 import { profileDir, resolveProfile } from "./resolve.ts";
+import { withOverlay } from "./settings.ts";
 
 /**
  * Env vars that beat a saved login, so ccp drops them. Source: "Authentication
@@ -78,10 +79,11 @@ async function execClaude(
 	ctx: Context,
 ): Promise<number> {
 	const claude = await findOnPath("claude", ctx);
-	const overlay = await overlayArgs(home, name);
+	const overlay = await overlayPath(home, name);
+	const tmpdir = ctx.env.TMPDIR || "/tmp";
 	return ctx.exec(
 		claude,
-		[...overlay, ...args],
+		await withOverlay(overlay, args, tmpdir),
 		profileEnv(ctx, home, name, config),
 	);
 }
@@ -110,9 +112,12 @@ async function findOnPath(name: string, ctx: Context): Promise<string> {
 	throw new CcpError(`${name} is not on PATH`);
 }
 
-async function overlayArgs(home: string, name: string): Promise<string[]> {
+async function overlayPath(
+	home: string,
+	name: string,
+): Promise<string | undefined> {
 	const path = join(profileConfigDir(home), "overlays", `${name}.json`);
-	return (await Bun.file(path).exists()) ? ["--settings", path] : [];
+	return (await Bun.file(path).exists()) ? path : undefined;
 }
 
 function profileEnv(

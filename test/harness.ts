@@ -29,13 +29,15 @@ export interface RunOptions {
 	/** The name ccp was started as. `claude` makes it act as the shim. */
 	invokedAs?: string;
 	cwd?: string;
-	/** Env vars over the defaults (HOME and PATH). `undefined` unsets one. */
+	/** Env vars over the defaults (HOME, PATH, TMPDIR). `undefined` unsets one. */
 	env?: Record<string, string | undefined>;
 }
 
 export interface Harness extends AsyncDisposable {
 	/** The temporary home, passed to ccp as HOME. */
 	home: string;
+	/** The temporary directory, passed to ccp as TMPDIR. */
+	tmp: string;
 	/** The path of the running ccp binary, as ccp sees it. It exists. */
 	self: string;
 	/** A directory on the default PATH that holds the real `claude`. */
@@ -76,7 +78,9 @@ export async function createHarness(): Promise<Harness> {
 	const dir = await mkdtemp(join(tmpdir(), "ccp-test-"));
 	const home = join(dir, "home");
 	const configDir = join(home, ".config", "claude-profiles");
+	const tmp = join(dir, "tmp");
 	await mkdir(join(configDir, "overlays"), { recursive: true });
+	await mkdir(tmp);
 
 	const addProgram = async (bin: string, name: string) => {
 		await mkdir(join(dir, bin), { recursive: true });
@@ -91,6 +95,7 @@ export async function createHarness(): Promise<Harness> {
 
 	return {
 		home,
+		tmp,
 		self,
 		realBin,
 		realClaude,
@@ -113,7 +118,12 @@ export async function createHarness(): Promise<Harness> {
 			let stdout = "";
 			let stderr = "";
 			let exec: ExecCall | undefined;
-			const env = withoutUnset({ HOME: home, PATH: realBin, ...options.env });
+			const env = withoutUnset({
+				HOME: home,
+				PATH: realBin,
+				TMPDIR: tmp,
+				...options.env,
+			});
 			const exitCode = await main(args, {
 				env,
 				invokedAs: options.invokedAs ?? "ccp",
