@@ -4,7 +4,7 @@ Run Claude Code under several claude.ai accounts at once: one account per termin
 
 ## Status
 
-The design is done and nothing is built yet. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/). The commands below describe the plan, not a release.
+Version 0.1.0 is the first release, and it runs on macOS on Apple silicon only. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/).
 
 ## The problem
 
@@ -14,7 +14,7 @@ Claude Code keeps its login, history and plugins in one config directory, `~/.cl
 - Each pane has to start with the right account, including panes started by other tools such as [ccmcp](https://github.com/gsong/ccmcp).
 - Some plugins belong to one account only, such as an employer's or a client's marketplace.
 
-## How it will work
+## How it works
 
 Each account gets a **profile**: a directory under `~/.claude-profiles/<name>`. It holds that account's login, history and plugins. No account owns `~/.claude`. It keeps only the **shared config**, and each profile symlinks it in: `CLAUDE.md`, `settings.json`, `rules/`, `skills/`, `hooks/` and the rest.
 
@@ -45,16 +45,21 @@ label = "Client A"
 "src/client-a" = "client-a"
 ```
 
-## Planned commands
+## Install
 
-The tool will be one binary, `ccp`, installed with mise:
+Each release on GitHub carries one binary, `ccp`. Install it with [mise](https://mise.jdx.dev), then put the `claude` shim on your PATH:
 
 ```sh
-mise use -g github:gsong/claude-profile-manager   # planned, no release yet
+mise use -g github:gsong/claude-profile-manager
+ccp install-shim
 ```
 
+When the shim isn't the first `claude` on your PATH, `ccp install-shim` prints an `export PATH=...` line. Add that line to your shell's startup file.
+
+## Commands
+
 - `ccp <profile> [command...]` runs a command under that profile. The command defaults to `claude`, and `ccp client-a ccmcp` works too.
-- `ccp new <profile>` creates the profile directory and its symlinks.
+- `ccp new <profile>` creates the profile directory and its symlinks. The profile must already be in `config.toml`.
 - `ccp bind <profile> [dir]` binds a directory to a profile.
 - `ccp migrate [--from <dir>] [--apply]` copies history out of an existing `~/.claude`, or another config dir, into the profiles. It splits transcripts, `file-history`, `history.jsonl` and the per-project entries in `.claude.json` by binding. Anything unbound goes to the default profile. Without `--apply` it prints the plan and copies nothing. It never changes the source, and when a file exists on both sides the newer copy wins.
 - `ccp install-shim` puts the `claude` shim on your PATH.
@@ -71,8 +76,7 @@ A status line script can show the label and warn when the logged-in org doesn't 
 
 ## Known limits
 
-- macOS only for now. The design targets logins stored in the macOS Keychain.
-- Claude Code's docs say each config directory gets its own Keychain entry, but we have not tested two profiles logged in side by side yet.
+- macOS on Apple silicon only. ccp relies on Claude Code keeping each profile's login in its own macOS Keychain entry. We ran two profiles logged in side by side, and each kept its own account.
 - A `claude` started without the shim on PATH, such as from cron, falls back to `~/.claude` and finds no login.
 - When `--settings` is passed twice, Claude Code keeps only the last one. The shim merges your `--settings` over the overlay, so both apply.
 
