@@ -22,6 +22,7 @@ test.each([["--help"], ["-h"]])("%s prints usage on stdout", async (flag) => {
 	expect(result.stdout).toMatch(/^ {2}ccp <profile>/m);
 	expect(result.stdout).toMatch(/^ {2}ccp new <profile>/m);
 	expect(result.stdout).toMatch(/^ {2}ccp bind <profile> \[dir\]/m);
+	expect(result.stdout).toMatch(/^ {2}ccp install-shim \[--dir <dir>\]/m);
 });
 
 test("an unknown flag is a usage error on stderr", async () => {

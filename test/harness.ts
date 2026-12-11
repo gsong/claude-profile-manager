@@ -30,6 +30,8 @@ export interface RunOptions {
 	/** The name ccp was started as. `claude` makes it act as the shim. */
 	invokedAs?: string;
 	cwd?: string;
+	/** The path of the running ccp binary, in place of the harness's `self`. */
+	self?: string;
 	/** Env vars over the defaults (HOME, PATH, TMPDIR). `undefined` unsets one. */
 	env?: Record<string, string | undefined>;
 }
@@ -53,6 +55,8 @@ export interface Harness extends AsyncDisposable {
 	writeOverlay(profile: string, settings: object): Promise<string>;
 	/** Makes an executable `name` in a new or existing directory `bin` under the harness. */
 	addProgram(bin: string, name: string): Promise<string>;
+	/** The harness's temporary directory, which holds everything else. */
+	dir: string;
 	/** Makes `bin/claude` a symlink to ccp, as `ccp install-shim` would. */
 	addShim(bin: string): Promise<string>;
 	/** Runs ccp's command entry point with these arguments. */
@@ -97,6 +101,7 @@ export async function createHarness(): Promise<Harness> {
 	const realBin = join(dir, "real-bin");
 
 	return {
+		dir,
 		home,
 		tmp,
 		self,
@@ -134,7 +139,7 @@ export async function createHarness(): Promise<Harness> {
 				env,
 				invokedAs: options.invokedAs ?? "ccp",
 				cwd: options.cwd ?? home,
-				self,
+				self: options.self ?? self,
 				stdout: {
 					write: (text) => {
 						stdout += text;
