@@ -29,13 +29,13 @@ export function resolveProfile(input: ResolveInput): Resolution {
 		return listed(
 			config,
 			config.default,
-			`the default profile '${config.default}'`,
+			`the default profile '${config.default}' is not in config.toml`,
 		);
 	}
 	return listed(
 		config,
 		binding.name,
-		`the binding for ~/${binding.dir} names profile '${binding.name}', which`,
+		`the binding for ~/${binding.dir} names profile '${binding.name}', which is not in config.toml`,
 	);
 }
 
@@ -66,14 +66,14 @@ function fromConfigDir(
 		: { kind: "profile", name };
 }
 
-/** `name` as a profile, or an error starting with `subject` when the config lists no such profile. */
+/** `name` as a profile, or a CcpError with `unlisted` when the config lists no such profile. */
 function listed(
 	config: ProfileConfig,
 	name: string,
-	subject: string,
+	unlisted: string,
 ): Resolution {
 	if (!isListed(config, name)) {
-		throw new CcpError(`${subject} is not in config.toml`);
+		throw new CcpError(unlisted);
 	}
 	return { kind: "profile", name };
 }
