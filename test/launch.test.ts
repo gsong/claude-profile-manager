@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { mkdir, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHarness, twoProfiles } from "./harness.ts";
 
@@ -142,4 +143,23 @@ test("ccp <profile> with a name the config doesn't list is an error", async () =
 	expect(result.exitCode).toBe(1);
 	expect(result.stderr).toBe("ccp: no profile 'nope' in config.toml\n");
 	expect(result.exec).toBeUndefined();
+});
+
+test("a binding matches when the current directory is HOME's resolved path, as process.cwd() gives it", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[bindings]\n"src/client-a" = "client-a"\n`,
+	);
+	const project = join(harness.home, "src/client-a");
+	await mkdir(project, { recursive: true });
+	const linkedHome = join(harness.home, "..", "linked-home");
+	await symlink(harness.home, linkedHome);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		cwd: await realpath(project),
+		env: { HOME: linkedHome },
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
 });

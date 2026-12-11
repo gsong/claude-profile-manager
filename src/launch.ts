@@ -54,12 +54,8 @@ export async function launchProfile(
 export async function runShim(args: string[], ctx: Context): Promise<number> {
 	const home = homeOf(ctx);
 	const config = await loadConfig(home);
-	const resolution = resolveProfile({
-		config,
-		env: ctx.env,
-		cwd: ctx.cwd,
-		home,
-	});
+	const cwd = await spelledUnderHome(ctx.cwd, home);
+	const resolution = resolveProfile({ config, env: ctx.env, cwd, home });
 	if (resolution.kind === "passthrough") {
 		const claude = await findOnPath("claude", ctx);
 		return ctx.exec(claude, args, definedOnly(ctx.env));
@@ -88,6 +84,18 @@ async function execClaude(
 		[...overlay, ...args],
 		profileEnv(ctx, home, name, config),
 	);
+}
+
+/**
+ * `cwd` spelled through `home` when it lies under home's resolved path, so it
+ * can match bindings. process.cwd() gives the resolved path, while HOME may run
+ * through a symlink, such as macOS's /var to /private/var.
+ */
+async function spelledUnderHome(cwd: string, home: string): Promise<string> {
+	const realHome = await realpath(home).catch(() => home);
+	if (cwd === realHome) return home;
+	if (cwd.startsWith(`${realHome}/`)) return home + cwd.slice(realHome.length);
+	return cwd;
 }
 
 /** The first executable `name` in PATH that isn't ccp itself, such as the shim. */
