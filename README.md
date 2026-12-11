@@ -56,7 +56,7 @@ mise use -g github:gsong/claude-profile-manager   # planned, no release yet
 - `ccp <profile> [command...]` runs a command under that profile. The command defaults to `claude`, and `ccp client-a ccmcp` works too.
 - `ccp new <profile>` creates the profile directory and its symlinks.
 - `ccp bind <profile> [dir]` binds a directory to a profile.
-- `ccp migrate` moves history out of an existing `~/.claude` into the bound profiles.
+- `ccp migrate [--from <dir>] [--apply]` copies history out of an existing `~/.claude`, or another config dir, into the profiles. It splits transcripts, `file-history`, `history.jsonl` and the per-project entries in `.claude.json` by binding. Anything unbound goes to the default profile. Without `--apply` it prints the plan and copies nothing. It never changes the source, and when a file exists on both sides the newer copy wins.
 - `ccp install-shim` puts the `claude` shim on your PATH.
 
 ## Status line

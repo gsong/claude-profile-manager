@@ -4,6 +4,7 @@ import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { installShim } from "./install-shim.ts";
 import { launchProfile, runShim } from "./launch.ts";
+import { migrate } from "./migrate.ts";
 import { newProfile } from "./new.ts";
 
 /** Runs one ccp command and returns its exit code. */
@@ -44,6 +45,9 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 	if (command === "install-shim") {
 		return installShim(rest, ctx);
 	}
+	if (command === "migrate") {
+		return migrate(rest, ctx);
+	}
 	if (command === "new") {
 		return newProfile(rest, ctx);
 	}
@@ -60,6 +64,9 @@ Usage:
   ccp <profile> [command...]     Run a command, claude by default, under a profile
   ccp new <profile>              Make a profile's directory and link the shared config
   ccp bind <profile> [dir]       Bind a directory, the current one by default, to a profile
+  ccp migrate [--from <dir>] [--apply]
+                                 Copy history from ~/.claude, or <dir>, into the
+                                 profiles by binding; without --apply, only show the plan
   ccp install-shim [--dir <dir>] Put the claude shim in a dir, ~/.local/share/ccp/bin by default
 
 Started as claude (through the shim), ccp picks the profile itself and runs

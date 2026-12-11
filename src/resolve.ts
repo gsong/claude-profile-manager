@@ -39,6 +39,15 @@ export function resolveProfile(input: ResolveInput): Resolution {
 	);
 }
 
+/** The profile for work done in `dir`: its longest binding, or the default. */
+export function profileForDir(
+	config: ProfileConfig,
+	dir: string,
+	home: string,
+): string {
+	return longestBinding(config, dir, home)?.name ?? config.default;
+}
+
 /** The directory that holds one profile's login, history and plugins. */
 export function profileDir(home: string, name: string): string {
 	return join(home, ".claude-profiles", name);
