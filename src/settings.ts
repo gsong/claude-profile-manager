@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CcpError } from "./errors.ts";
 
@@ -10,7 +10,7 @@ import { CcpError } from "./errors.ts";
 export async function withOverlay(
 	overlay: string | undefined,
 	args: string[],
-	tmpdir: string,
+	profileDir: string,
 ): Promise<string[]> {
 	if (overlay === undefined) return args;
 	const { callerSettings, rest } = splitSettings(args);
@@ -22,7 +22,7 @@ export async function withOverlay(
 			await readSettings(value, `--settings ${value}`),
 		);
 	}
-	return ["--settings", await writeMerged(merged, tmpdir), ...rest];
+	return ["--settings", await writeMerged(merged, profileDir), ...rest];
 }
 
 function splitSettings(args: string[]): {
@@ -74,15 +74,22 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Writes `settings` to a file named by its content hash. ccp execs claude and
- * can't delete the file after, so the same settings reuse one file.
+ * Writes `settings` into the profile's own dir, readable only by its owner, in
+ * a file named by its content hash. ccp execs claude and can't delete the file
+ * after, so the same settings reuse one file. It writes a random name first
+ * and renames it, so claude never reads a half-written file.
  */
-async function writeMerged(settings: unknown, tmpdir: string): Promise<string> {
+async function writeMerged(
+	settings: unknown,
+	profileDir: string,
+): Promise<string> {
 	const text = JSON.stringify(settings);
 	const hash = new Bun.CryptoHasher("sha256").update(text).digest("hex");
-	const dir = join(tmpdir, "ccp-settings");
-	await mkdir(dir, { recursive: true });
+	const dir = join(profileDir, "ccp-settings");
+	await mkdir(dir, { recursive: true, mode: 0o700 });
 	const path = join(dir, `${hash.slice(0, 16)}.json`);
-	await writeFile(path, text);
+	const partial = `${path}.${crypto.randomUUID()}`;
+	await writeFile(partial, text, { mode: 0o600, flag: "wx" });
+	await rename(partial, path);
 	return path;
 }

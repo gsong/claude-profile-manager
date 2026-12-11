@@ -80,10 +80,9 @@ async function execClaude(
 ): Promise<number> {
 	const claude = await findOnPath("claude", ctx);
 	const overlay = await overlayPath(home, name);
-	const tmpdir = ctx.env.TMPDIR || "/tmp";
 	return ctx.exec(
 		claude,
-		await withOverlay(overlay, args, tmpdir),
+		await withOverlay(overlay, args, profileDir(home, name)),
 		profileEnv(ctx, home, name, config),
 	);
 }

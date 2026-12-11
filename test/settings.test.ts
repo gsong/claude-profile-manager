@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHarness, type ExecCall, twoProfiles } from "./harness.ts";
 
@@ -43,7 +43,11 @@ test("a caller's --settings file merges over the overlay into one --settings, ca
 	);
 	const { path, settings, otherArgs } = await settingsOf(result.exec);
 
-	expect(path.startsWith(join(harness.tmp, "ccp-settings"))).toBe(true);
+	// The profile's own dir, not a shared temp dir another user could plant in.
+	expect(
+		path.startsWith(join(harness.home, ".claude-profiles/work/ccp-settings/")),
+	).toBe(true);
+	expect((await stat(path)).mode & 0o777).toBe(0o600);
 	expect(otherArgs).toEqual(["-p", "hi", "--verbose"]);
 	expect(settings).toEqual({
 		model: "sonnet",
