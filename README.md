@@ -56,6 +56,8 @@ ccp install-shim
 
 When the shim isn't the first `claude` on your PATH, `ccp install-shim` prints an `export PATH=...` line. Add that line to your shell's startup file.
 
+[docs/setup.md](docs/setup.md) walks through the whole setup: converting a Mac that already uses `~/.claude`, or setting up a new one.
+
 ## Commands
 
 - `ccp <profile> [command...]` runs a command under that profile. The command defaults to `claude`, and `ccp client-a ccmcp` works too.
@@ -83,4 +85,5 @@ A status line script can show the label and warn when the logged-in org doesn't 
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md): the terms this README uses in bold.
+- [docs/setup.md](docs/setup.md): converting a Mac to profiles, or setting up a new one.
 - [docs/adr/](docs/adr/): why the design looks like this.
