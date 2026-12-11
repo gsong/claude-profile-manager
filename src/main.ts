@@ -1,10 +1,12 @@
 import packageJson from "../package.json" with { type: "json" };
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
+import { launchProfile, runShim } from "./launch.ts";
 
 /** Runs one ccp command and returns its exit code. */
 export async function main(args: string[], ctx: Context): Promise<number> {
 	try {
+		if (ctx.invokedAs === "claude") return await runShim(args, ctx);
 		return await dispatch(args, ctx);
 	} catch (error) {
 		if (error instanceof UsageError) {
@@ -20,7 +22,7 @@ export async function main(args: string[], ctx: Context): Promise<number> {
 }
 
 async function dispatch(args: string[], ctx: Context): Promise<number> {
-	const [command] = args;
+	const [command, ...rest] = args;
 	if (command === undefined) {
 		ctx.stderr.write(helpText());
 		return 2;
@@ -33,7 +35,10 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 		ctx.stdout.write(helpText());
 		return 0;
 	}
-	throw new UsageError(`unknown command '${command}'`);
+	if (command.startsWith("-")) {
+		throw new UsageError(`unknown command '${command}'`);
+	}
+	return launchProfile(command, rest, ctx);
 }
 
 function helpText(): string {

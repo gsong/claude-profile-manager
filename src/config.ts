@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { CcpError } from "./errors.ts";
+
 /** One profile's account and how to show it. */
 export interface ProfileEntry {
 	org: string;
@@ -11,4 +14,24 @@ export interface ProfileConfig {
 	profiles: Record<string, ProfileEntry>;
 	/** Directory, relative to home, mapped to a profile name. */
 	bindings: Record<string, string>;
+}
+
+/** The profile config directory, a clone of the private repo. */
+export function profileConfigDir(home: string): string {
+	return join(home, ".config", "claude-profiles");
+}
+
+/** Reads and checks `config.toml` from the profile config. */
+export async function loadConfig(home: string): Promise<ProfileConfig> {
+	const path = join(profileConfigDir(home), "config.toml");
+	const file = Bun.file(path);
+	if (!(await file.exists())) {
+		throw new CcpError(`no profile config at ${path}`);
+	}
+	const raw = Bun.TOML.parse(await file.text()) as Partial<ProfileConfig>;
+	return {
+		default: raw.default ?? "",
+		profiles: raw.profiles ?? {},
+		bindings: raw.bindings ?? {},
+	};
 }
