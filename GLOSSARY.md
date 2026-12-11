@@ -1,0 +1,32 @@
+# Claude profile manager
+
+Runs Claude Code on one Mac under several claude.ai accounts at once, one account per pane, with shared config.
+
+## Language
+
+**Account**:
+One claude.ai organization login, such as an employer's, a client's or a personal one.
+_Avoid_: Login, org, subscription
+
+**Profile**:
+A named Claude config directory that holds exactly one account's login, history and plugins. Each account has one profile.
+_Avoid_: Config dir, environment, workspace
+
+**Default profile**:
+The profile a pane uses when nothing chose one. The profile config names it.
+
+**Shared config**:
+The settings, instructions, hooks, skills and MCP configs that every profile uses. It lives in `~/.claude`, which belongs to no account.
+_Avoid_: Base profile, common config
+
+**Overlay**:
+A profile's own settings, layered on top of the shared config. They hold what differs per account, such as which plugins are enabled.
+_Avoid_: Extra settings, per-profile config
+
+**Binding**:
+A rule that ties a directory, and everything below it, to one profile.
+_Avoid_: Mapping, association
+
+**Profile config**:
+The private, synced record of every profile's account, label and overlay, plus the bindings and the default profile.
+_Avoid_: Data repo, private repo, accounts file
