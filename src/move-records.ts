@@ -335,20 +335,36 @@ async function renameCwds(dir: string, paths: Paths): Promise<void> {
 		}
 		if (!entry.name.endsWith(".jsonl")) continue;
 		const text = await readFile(path, "utf8");
-		const lines = text.split("\n").map((line) => {
-			const cwd = parseLine(line)?.cwd;
-			if (typeof cwd !== "string" || !isAtOrBelow(cwd, paths.from)) {
-				return line;
-			}
-			// A function, so a `$` in the path isn't read as a replacement pattern.
-			return line.replace(
-				`"cwd":${JSON.stringify(cwd)}`,
-				() => `"cwd":${JSON.stringify(renamed(cwd, paths))}`,
-			);
-		});
+		const lines = text.split("\n").map((line) => renamedCwdLine(line, paths));
 		const rewritten = lines.join("\n");
 		if (rewritten !== text) await writePrivate(path, rewritten);
 	}
+}
+
+/**
+ * A transcript line with every `cwd` key, at any depth, at or below the old
+ * path moved under the new one. A line that `JSON.stringify` wouldn't write
+ * back byte for byte stays as it is, so no other bytes change.
+ */
+function renamedCwdLine(line: string, paths: Paths): string {
+	const parsed = parseLine(line);
+	if (parsed === undefined || JSON.stringify(parsed) !== line) return line;
+	return JSON.stringify(withCwdsRenamed(parsed, paths));
+}
+
+/** `value` with each `cwd` key at or below the old path under the new one. */
+function withCwdsRenamed(value: unknown, paths: Paths): unknown {
+	if (Array.isArray(value))
+		return value.map((each) => withCwdsRenamed(each, paths));
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, each]) => [
+			key,
+			key === "cwd" && typeof each === "string" && isAtOrBelow(each, paths.from)
+				? renamed(each, paths)
+				: withCwdsRenamed(each, paths),
+		]),
+	);
 }
 
 /** A history.jsonl line with its `project` under the new path. */
