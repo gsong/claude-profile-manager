@@ -624,6 +624,39 @@ test("ccp move-records moves the project dir named for the directory, even when 
 });
 
 test("ccp move-records --path rewrites the top-level cwd of a transcript line that also holds a nested cwd", async () => {
+	const line = (cwd: string) =>
+		`{"serverClassifierContext":{"context":{"git_state":{"cwd":${JSON.stringify(cwd)}}}},"type":"user","cwd":${JSON.stringify(cwd)}}`;
+
+	const { app, moved, transcript } = await moveTranscriptWithPath(line);
+
+	expect(transcript).toBe(`${line(moved)}\n`);
+	expect(transcript).not.toContain(app);
+});
+
+test("ccp move-records --path rewrites a transcript cwd below the moved directory", async () => {
+	const line = (cwd: string) =>
+		`{"type":"user","cwd":${JSON.stringify(join(cwd, "sub"))}}`;
+
+	const { moved, transcript } = await moveTranscriptWithPath(line);
+
+	expect(transcript).toBe(`${line(moved)}\n`);
+});
+
+test("ccp move-records --path leaves a transcript line alone when rewriting it would change its other bytes", async () => {
+	const spaced = (cwd: string) =>
+		`{"type": "user", "cwd": ${JSON.stringify(cwd)}}`;
+
+	const { app, transcript } = await moveTranscriptWithPath(spaced);
+
+	expect(transcript).toBe(`${spaced(app)}\n`);
+});
+
+/**
+ * Moves `<home>/src/app` from `work` to `client-a` under `--path
+ * <home>/clients/a/app`, with one transcript holding `line(app)`. Returns the
+ * moved transcript's text.
+ */
+async function moveTranscriptWithPath(line: (cwd: string) => string) {
 	await using harness = await createHarness();
 	await harness.writeConfig(twoProfiles);
 	await makeProfiles(harness, "work", "client-a");
@@ -636,8 +669,6 @@ test("ccp move-records --path rewrites the top-level cwd of a transcript line th
 		projectDirName(app),
 	);
 	await mkdir(folder, { recursive: true });
-	const line = (cwd: string) =>
-		`{"serverClassifierContext":{"context":{"git_state":{"cwd":${JSON.stringify(cwd)}}}},"type":"user","cwd":${JSON.stringify(cwd)}}`;
 	await writeFile(join(folder, "s1.jsonl"), `${line(app)}\n`);
 
 	await harness.run([
@@ -650,46 +681,14 @@ test("ccp move-records --path rewrites the top-level cwd of a transcript line th
 		"--apply",
 	]);
 
-	const transcript = join(
-		profilePath(harness, "client-a"),
-		"projects",
-		projectDirName(moved),
-		"s1.jsonl",
+	const transcript = await readFile(
+		join(
+			profilePath(harness, "client-a"),
+			"projects",
+			projectDirName(moved),
+			"s1.jsonl",
+		),
+		"utf8",
 	);
-	expect(await readFile(transcript, "utf8")).toBe(`${line(moved)}\n`);
-});
-
-test("ccp move-records --path leaves a transcript line alone when rewriting it would change its other bytes", async () => {
-	await using harness = await createHarness();
-	await harness.writeConfig(twoProfiles);
-	await makeProfiles(harness, "work", "client-a");
-	await noSessions(harness);
-	const app = join(harness.home, "src/app");
-	const moved = join(harness.home, "clients/a/app");
-	const folder = join(
-		profilePath(harness, "work"),
-		"projects",
-		projectDirName(app),
-	);
-	await mkdir(folder, { recursive: true });
-	const spaced = `{"type": "user", "cwd": ${JSON.stringify(app)}}`;
-	await writeFile(join(folder, "s1.jsonl"), `${spaced}\n`);
-
-	await harness.run([
-		"move-records",
-		app,
-		"--to",
-		"client-a",
-		"--path",
-		moved,
-		"--apply",
-	]);
-
-	const transcript = join(
-		profilePath(harness, "client-a"),
-		"projects",
-		projectDirName(moved),
-		"s1.jsonl",
-	);
-	expect(await readFile(transcript, "utf8")).toBe(`${spaced}\n`);
-});
+	return { app, moved, transcript };
+}

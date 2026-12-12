@@ -349,20 +349,20 @@ async function renameCwds(dir: string, paths: Paths): Promise<void> {
 function renamedCwdLine(line: string, paths: Paths): string {
 	const parsed = parseLine(line);
 	if (parsed === undefined || JSON.stringify(parsed) !== line) return line;
-	return JSON.stringify(renamedCwds(parsed, paths));
+	return JSON.stringify(withCwdsRenamed(parsed, paths));
 }
 
 /** `value` with each `cwd` key at or below the old path under the new one. */
-function renamedCwds(value: unknown, paths: Paths): unknown {
+function withCwdsRenamed(value: unknown, paths: Paths): unknown {
 	if (Array.isArray(value))
-		return value.map((each) => renamedCwds(each, paths));
+		return value.map((each) => withCwdsRenamed(each, paths));
 	if (typeof value !== "object" || value === null) return value;
 	return Object.fromEntries(
 		Object.entries(value).map(([key, each]) => [
 			key,
 			key === "cwd" && typeof each === "string" && isAtOrBelow(each, paths.from)
 				? renamed(each, paths)
-				: renamedCwds(each, paths),
+				: withCwdsRenamed(each, paths),
 		]),
 	);
 }
