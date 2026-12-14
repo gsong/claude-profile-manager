@@ -46,6 +46,9 @@ default = "client-a"
 
 [bindings]   # paths relative to ~
 "src/client-a" = "client-a"
+
+[moves]      # written by ccp move-records --apply; paths relative to ~
+"src/old/app" = { to = "src/client-a/app", profile = "client-a" }
 ```
 
 The `org` of a logged-in config dir is the `orgId` in `claude auth status`. An overlay is a Claude settings file. It usually holds only `extraKnownMarketplaces` for that account's plugin marketplace:
@@ -128,6 +131,8 @@ ccp migrate --apply
 The plan lists each project dir, `file-history` dir and `history.jsonl` against the profile it goes to. Check that no client path lands in the default profile, or in this Mac's default when `[machines.<name>]` sets one. Anything unbound goes there, so a missing binding shows up here. Fix it with `ccp bind`, then run the plan again.
 
 Migrate copies and never moves, so `~/.claude` stays as it was. Running it again is safe: it copies only what is missing or newer. A second run after the current session ends picks up that session too.
+
+If records land in the wrong profile, or a repo has moved, fix them with `ccp move-records`. It records each move under `[moves]` in `config.toml`, and migrate follows it: a rerun sends that path's records from `~/.claude` to the move's profile under the new path, rather than copying them back where they started. The moves sync with the profile config, so a second Mac's migrate follows them too. To drop a move, delete its line by hand.
 
 History in another config dir migrates the same way with `--from <dir>`. A Docker volume, for example, needs copying out first:
 
