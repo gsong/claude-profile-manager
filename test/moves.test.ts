@@ -387,3 +387,169 @@ test("migrate never changes the source dir, moves or not", async () => {
 
 	expect(await snapshot()).toEqual(before);
 });
+
+test("migrate leaves a dashed sibling of a moved path, whose dir has the same name, where its own cwd belongs", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`${twoProfiles}
+[moves]
+"src/old/app" = { to = "src/new/app", profile = "client-a" }
+`);
+	await makeProfiles(harness, "work", "client-a");
+	const sibling = join(harness.home, "src/old-app");
+	await addTranscript(source(harness), sibling, "s9");
+
+	const result = await ok(harness, ["migrate", "--apply"]);
+
+	expect(result.stdout).toBe(`work      projects/${projectDirName(sibling)}\n`);
+	expect(
+		await readFile(
+			join(
+				profilePath(harness, "work"),
+				"projects",
+				projectDirName(sibling),
+				"s9.jsonl",
+			),
+			"utf8",
+		),
+	).toContain(JSON.stringify(sibling));
+	expect(await readdir(profilePath(harness, "client-a"))).toEqual([]);
+});
+
+test("migrate splits a dir shared by a moved path and its dashed sibling, by each transcript's cwd", async () => {
+	await using harness = await createHarness();
+	const { moved } = await migrateThenMove(harness);
+	const sibling = join(harness.home, "src/old-app");
+	await addTranscript(source(harness), sibling, "s9");
+	await mkdir(join(source(harness), "file-history", "s9"), { recursive: true });
+	await writeFile(join(source(harness), "file-history", "s9", "f"), "x");
+	await writeFile(
+		join(source(harness), "history.jsonl"),
+		`${historyLine(join(harness.home, "src/old/app"), 1)}\n${historyLine(sibling, 2)}\n`,
+	);
+
+	await ok(harness, ["migrate", "--apply"]);
+
+	const work = profilePath(harness, "work");
+	const client = profilePath(harness, "client-a");
+	expect(
+		await readdir(join(work, "projects", projectDirName(sibling))),
+	).toEqual(["s9.jsonl"]);
+	expect(await readdir(join(work, "file-history"))).toEqual(["s9"]);
+	expect(
+		await readdir(join(client, "projects", projectDirName(moved))),
+	).toEqual(["s1.jsonl"]);
+	expect(await readFile(join(work, "history.jsonl"), "utf8")).toBe(
+		`${historyLine(sibling, 2)}\n`,
+	);
+});
+
+test("move-records refuses a move onto a path that a recorded move moved away from, and moves nothing", async () => {
+	await using harness = await createHarness();
+	const config = `${twoProfiles}
+[moves]
+"src/app" = { to = "src/app-old", profile = "client-a" }
+`;
+	await harness.writeConfig(config);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const fresh = join(harness.home, "src/app-new");
+	const transcript = await addTranscript(
+		profilePath(harness, "work"),
+		fresh,
+		"s2",
+	);
+
+	const result = await harness.run([
+		"move-records",
+		"src/app-new",
+		"--to",
+		"work",
+		"--path",
+		"src/app",
+		"--apply",
+	]);
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toContain(`"src/app"`);
+	expect(result.stderr).toContain("nothing moved");
+	expect(await harness.readConfig()).toBe(config);
+	expect(await readFile(transcript, "utf8")).toContain(JSON.stringify(fresh));
+});
+
+test("move-records still records a move of moved records further on", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`${twoProfiles}
+[moves]
+"src/a" = { to = "src/b", profile = "work" }
+`);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+
+	await ok(harness, [
+		"move-records",
+		"src/b",
+		"--to",
+		"client-a",
+		"--path",
+		"src/c",
+		"--apply",
+	]);
+
+	expect(await harness.readConfig()).toContain(
+		`"src/b" = { to = "src/c", profile = "client-a" }`,
+	);
+});
+
+for (const entry of [
+	`"src/x" = "client-a"`,
+	`"src/x" = { profile = "client-a" }`,
+	`"src/x" = { to = "src/y" }`,
+	`"src/x" = { to = "src/y", profile = "nobody" }`,
+]) {
+	test(`migrate and move-records reject a bad [moves] entry: ${entry}`, async () => {
+		await using harness = await createHarness();
+		await harness.writeConfig(`${twoProfiles}\n[moves]\n${entry}\n`);
+		await makeProfiles(harness, "work", "client-a");
+		await noSessions(harness);
+
+		for (const args of [
+			["migrate"],
+			["move-records", "src/a", "--to", "client-a"],
+		]) {
+			const result = await harness.run(args);
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toContain("ccp:");
+			expect(result.stderr).toContain(`"src/x"`);
+			expect(result.stderr).toContain("config.toml");
+			expect(result.stderr).not.toContain("TypeError");
+		}
+	});
+}
+
+test("migrate keeps the .claude.json entry already at a move's new path over the old path's", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`${twoProfiles}
+[bindings]
+"src/b" = "client-a"
+
+[moves]
+"src/a" = { to = "src/b", profile = "client-a" }
+`);
+	await makeProfiles(harness, "work", "client-a");
+	const a = join(harness.home, "src/a");
+	const b = join(harness.home, "src/b");
+	await writeFile(
+		join(harness.home, ".claude.json"),
+		JSON.stringify({ projects: { [b]: { keep: true }, [a]: { keep: false } } }),
+	);
+
+	await ok(harness, ["migrate", "--apply"]);
+
+	const state = JSON.parse(
+		await readFile(
+			join(profilePath(harness, "client-a"), ".claude.json"),
+			"utf8",
+		),
+	);
+	expect(state.projects).toEqual({ [b]: { keep: true } });
+});

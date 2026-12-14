@@ -132,7 +132,7 @@ The plan lists each project dir, `file-history` dir and `history.jsonl` against 
 
 Migrate copies and never moves, so `~/.claude` stays as it was. Running it again is safe: it copies only what is missing or newer. A second run after the current session ends picks up that session too.
 
-If records land in the wrong profile, or a repo has moved, fix them with `ccp move-records`. It records each move under `[moves]` in `config.toml`, and migrate follows it: a rerun sends that path's records from `~/.claude` to the move's profile under the new path, rather than copying them back where they started. The moves sync with the profile config, so a second Mac's migrate follows them too. To drop a move, delete its line by hand.
+If records land in the wrong profile, or a repo has moved, fix them with `ccp move-records`. It records each move under `[moves]` in `config.toml`, and migrate follows it: a rerun sends that path's records from `~/.claude` to the move's profile under the new path, rather than copying them back where they started. The moves sync with the profile config, so a second Mac's migrate follows them too. To drop a move, delete its line by hand. Each entry is an inline table such as `"src/old/app" = { to = "src/new/app", profile = "client-a" }`, naming a listed profile; migrate and move-records stop with an error on any other shape. Migrate routes each transcript by its own `cwd`, so a dir shared by sibling paths like `src/old/app` and `src/old-app`, which Claude names alike, splits between them.
 
 History in another config dir migrates the same way with `--from <dir>`. A Docker volume, for example, needs copying out first:
 

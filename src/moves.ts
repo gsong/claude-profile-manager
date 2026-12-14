@@ -1,6 +1,6 @@
 import { relative, resolve } from "node:path";
 import { addConfigEntry } from "./bind.ts";
-import type { ProfileConfig } from "./config.ts";
+import { isListed, type ProfileConfig } from "./config.ts";
 import { CcpError } from "./errors.ts";
 import { isAtOrBelow, projectDirName, renamedFolder } from "./records.ts";
 import { profileForDir } from "./resolve.ts";
@@ -37,13 +37,27 @@ export function routeFor(
 	};
 }
 
-/** The moves in config.toml, with absolute paths. */
+/**
+ * The moves in config.toml, with absolute paths. Throws when an entry, which
+ * people may edit by hand, isn't a table of a `to` path and a listed profile.
+ */
 export function movesOf(config: ProfileConfig, home: string): Step[] {
-	return Object.entries(config.moves ?? {}).map(([from, move]) => ({
-		from: resolve(home, from),
-		to: resolve(home, move.to),
-		profile: move.profile,
-	}));
+	return Object.entries(config.moves ?? {}).map(([from, move]) => {
+		const entry = `${JSON.stringify(from)} under [moves] in config.toml`;
+		const { to, profile }: { to?: unknown; profile?: unknown } =
+			typeof move === "object" && move !== null ? move : {};
+		if (typeof to !== "string" || typeof profile !== "string") {
+			throw new CcpError(
+				`${entry} needs a table like { to = "<path>", profile = "<name>" }`,
+			);
+		}
+		if (!isListed(config, profile)) {
+			throw new CcpError(
+				`${entry} names profile '${profile}', which isn't listed`,
+			);
+		}
+		return { from: resolve(home, from), to: resolve(home, to), profile };
+	});
 }
 
 /** The moves that records made at `path` follow, in order. */
@@ -92,25 +106,51 @@ export function movedFolder(chain: Step[], name: string): string {
 }
 
 /**
- * Adds the move of `from` to `to` in `profile` to config.toml. It refuses a
- * move that would close a loop, so call it before anything moves.
+ * Adds the move of `from` to `to` in `profile` to config.toml, after
+ * `checkNewMove`. Call it before anything moves.
  */
 export async function recordMove(
 	config: ProfileConfig,
 	home: string,
 	step: Step,
 ): Promise<void> {
+	checkNewMove(config, home, step);
 	const key = homeRelative(step.from, home);
 	const move = { to: homeRelative(step.to, home), profile: step.profile };
-	const moves = { ...config.moves, [key]: move };
+	await addConfigEntry(home, "moves", key, move, config.moves ?? {});
+}
+
+/**
+ * Throws unless config.toml can record the move of `from` to `to`. It refuses
+ * a move that would close a loop. It also refuses a move onto a path that a
+ * recorded move left, or one that holds or lies within it, since migrate
+ * would send the moved records on through that older move.
+ */
+export function checkNewMove(
+	config: ProfileConfig,
+	home: string,
+	step: Step,
+): void {
+	const failure = `can't move records from ${step.from} to ${step.to}`;
+	const others = movesOf(config, home).filter((m) => m.from !== step.from);
 	try {
-		chainFor(movesOf({ ...config, moves }, home), step.from);
+		chainFor([...others, step], step.from);
 	} catch {
 		throw new CcpError(
-			`can't move records from ${step.from} to ${step.to}: a move in config.toml leads back to ${step.from}, so the moves would loop; nothing moved`,
+			`${failure}: a move in config.toml leads back to ${step.from}, so the moves would loop; nothing moved`,
 		);
 	}
-	await addConfigEntry(home, "moves", key, move, config.moves ?? {});
+	for (const other of others) {
+		// A move that keeps the path ends the chain, so a move above it can't take it on.
+		const kept = step.to === step.from && isAtOrBelow(step.to, other.from);
+		const overlaps =
+			isAtOrBelow(step.to, other.from) || isAtOrBelow(other.from, step.to);
+		if (overlaps && !kept) {
+			throw new CcpError(
+				`${failure}: config.toml records a move of ${other.from}, so migrate would send them on to ${other.to}; if that move is over, delete ${JSON.stringify(homeRelative(other.from, home))} under [moves] first; nothing moved`,
+			);
+		}
+	}
 }
 
 /**

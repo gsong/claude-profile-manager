@@ -59,38 +59,50 @@ export function renamedHistoryLine(line: string, rename: Rename): string {
 	return JSON.stringify({ ...parsed, project: rename(project) });
 }
 
-/** `state` with each path renamed. */
+/**
+ * `state` with each path renamed. When a renamed path already has an entry,
+ * that entry wins, as it does when merging.
+ */
 export function renamedState(
 	state: ProjectState,
 	rename: Rename,
 ): ProjectState {
-	const projects = Object.fromEntries(
-		Object.entries(state.projects).map(([dir, settings]) => [
-			rename(dir),
-			settings,
-		]),
-	);
+	const projects: Record<string, unknown> = {};
+	for (const [dir, settings] of Object.entries(state.projects)) {
+		const renamed = rename(dir);
+		if (!Object.hasOwn(projects, renamed) || renamed === dir) {
+			projects[renamed] = settings;
+		}
+	}
 	const githubRepoPaths = Object.fromEntries(
 		Object.entries(state.githubRepoPaths).map(([repo, dirs]) => [
 			repo,
-			dirs.map(rename),
+			[...new Set(dirs.map(rename))],
 		]),
 	);
 	return { projects, githubRepoPaths };
 }
 
-/** The session ids of a project dir's transcripts, and the first cwd they record. */
-export async function readTranscripts(
-	dir: string,
-): Promise<{ sessions: string[]; cwd?: string }> {
+/**
+ * The session ids of a project dir's transcripts, the first cwd each one
+ * records, and the first cwd any of them records.
+ */
+export async function readTranscripts(dir: string): Promise<{
+	sessions: string[];
+	cwd?: string;
+	cwds: Map<string, string | undefined>;
+}> {
 	const sessions: string[] = [];
+	const cwds = new Map<string, string | undefined>();
 	let cwd: string | undefined;
 	for (const file of await list(dir)) {
 		if (!file.endsWith(".jsonl")) continue;
-		sessions.push(file.slice(0, -".jsonl".length));
-		cwd ??= await firstCwd(join(dir, file));
+		const id = file.slice(0, -".jsonl".length);
+		sessions.push(id);
+		cwds.set(id, await firstCwd(join(dir, file)));
+		cwd ??= cwds.get(id);
 	}
-	return { sessions, cwd };
+	return { sessions, cwd, cwds };
 }
 
 /** Adds `lines` to the history file at `path`, drops repeats, and sorts it by timestamp. */
