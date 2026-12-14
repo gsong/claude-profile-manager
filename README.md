@@ -4,7 +4,7 @@ Run Claude Code under several claude.ai accounts at once: one account per termin
 
 ## Status
 
-Version 0.2.1 fixes `ccp move-records --path`, which left the old path in some transcript `cwd` fields. ccp runs on macOS on Apple silicon only. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/).
+Version 0.3.0 lets each Mac set its own default profile, records each `ccp move-records` move so a `ccp migrate` rerun leaves moved records alone, and moves project folders that hold only `memory/`. ccp runs on macOS on Apple silicon only. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/).
 
 ## The problem
 
