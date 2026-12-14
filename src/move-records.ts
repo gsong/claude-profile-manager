@@ -4,7 +4,7 @@ import { isListed, loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf } from "./launch.ts";
-import { recordMove } from "./moves.ts";
+import { checkNewMove, recordMove } from "./moves.ts";
 import {
 	counted,
 	isAtOrBelow,
@@ -52,6 +52,7 @@ export async function moveRecords(
 			`can't move records between ${paths.from} and ${paths.to}, since one holds the other`,
 		);
 	}
+	checkNewMove(config, home, { ...paths, profile: options.to });
 	const plan = await planMove(config, home, paths, options.to);
 	printPlan(plan, ctx);
 	const byName = plan.sources.flatMap((source) =>

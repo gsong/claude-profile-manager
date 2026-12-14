@@ -1,5 +1,5 @@
 import { cp, mkdir, readdir, readFile, stat, utimes } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
@@ -126,10 +126,10 @@ function planProfiles(plan: Plan): Set<string> {
 
 async function applyPlan(plan: Plan, source: Source, home: string) {
 	for (const copy of plan.copies) {
-		await copyNewer(
+		await copyItem(
 			join(source.dir, copy.item),
 			join(profileDir(home, copy.profile), copy.as),
-			copy.rename,
+			copy,
 		);
 	}
 	for (const [profile, lines] of plan.history) {
@@ -149,6 +149,8 @@ interface Copy {
 	item: string;
 	as: string;
 	rename?: Rename;
+	/** Entries of the item, a dir, that other copies take. */
+	skip?: string[];
 }
 
 interface Plan {
@@ -181,15 +183,35 @@ async function planCopies(
 	const leftBehind: string[] = [];
 	const sessionProfiles = new Map<string, string>();
 	for (const name of await list(join(source, "projects"))) {
-		const { cwd, sessions } = await readTranscripts(
-			join(source, "projects", name),
-		);
-		const copy = projectCopy(name, cwd, moves, (dir) => {
-			if (dir !== undefined) return route(dir).profile;
+		const dir = join(source, "projects", name);
+		const { cwd, sessions, cwds } = await readTranscripts(dir);
+		const bound = (at: string | undefined) => {
+			if (at !== undefined) return route(at).profile;
 			return profileForProjectName(config, name, home);
-		});
-		copies.push({ ...copy, rename });
-		for (const id of sessions) sessionProfiles.set(id, copy.profile);
+		};
+		const copy = projectCopy(name, cwd, moves, bound);
+		// Claude encodes `/` and `-` alike, so one dir can hold the sessions of
+		// sibling paths like a/b and a-b. A session that belongs elsewhere by
+		// its own cwd goes there apart from the dir.
+		const apart: Copy[] = [];
+		for (const id of sessions) {
+			const own = cwds.get(id);
+			const its =
+				own === undefined ? copy : projectCopy(name, own, moves, bound);
+			sessionProfiles.set(id, its.profile);
+			if (its.profile === copy.profile && its.as === copy.as) continue;
+			for (const entry of [`${id}.jsonl`, id]) {
+				if (entry === id && !(await isDir(join(dir, id)))) continue;
+				apart.push({
+					profile: its.profile,
+					item: `${copy.item}/${entry}`,
+					as: `${its.as}/${entry}`,
+					rename,
+				});
+			}
+		}
+		const skip = apart.map((each) => each.item.slice(copy.item.length + 1));
+		copies.push({ ...copy, rename, skip }, ...apart);
 	}
 	for (const id of await list(join(source, "file-history"))) {
 		const item = `file-history/${id}`;
@@ -204,7 +226,8 @@ async function planCopies(
 
 /**
  * Where a project dir goes. A move covers it through its transcripts' cwd,
- * or through its name when they record none, and then renames it; otherwise
+ * or through its name only when they record none, since names are lossy,
+ * and then renames it; otherwise
  * `bound` picks the profile from the cwd, or from the name when it's absent.
  */
 function projectCopy(
@@ -214,9 +237,8 @@ function projectCopy(
 	bound: (cwd: string | undefined) => string,
 ): Copy {
 	const item = `projects/${name}`;
-	const byCwd = cwd === undefined ? [] : chainFor(moves, cwd);
 	const chain =
-		byCwd.length > 0 ? byCwd : chainForName(moves, name, cwd !== undefined);
+		cwd === undefined ? chainForName(moves, name, false) : chainFor(moves, cwd);
 	const last = chain.at(-1);
 	if (last === undefined) return { profile: bound(cwd), item, as: item };
 	return {
@@ -306,6 +328,20 @@ function profileForProjectName(
 	return best?.profile ?? config.default;
 }
 
+/** Copies a file or dir with `copyNewer`, leaving out the dir's `skip` entries. */
+async function copyItem(
+	from: string,
+	to: string,
+	{ rename, skip = [] }: Pick<Copy, "rename" | "skip">,
+): Promise<void> {
+	if (await isDir(from)) {
+		await copyNewer(from, to, rename, skip);
+	} else if (!(await isAsNew(to, from))) {
+		await mkdir(dirname(to), { recursive: true });
+		await copyFile(from, to, rename);
+	}
+}
+
 /**
  * Copies each file under `from` to `to`, unless `to` already has a copy at
  * least as new. With `rename`, each transcript's cwds are renamed on the way,
@@ -315,9 +351,11 @@ async function copyNewer(
 	from: string,
 	to: string,
 	rename?: Rename,
+	skip: string[] = [],
 ): Promise<void> {
 	await mkdir(to, { recursive: true });
 	for (const entry of await readdir(from, { withFileTypes: true })) {
+		if (skip.includes(entry.name)) continue;
 		const source = join(from, entry.name);
 		const target = join(to, entry.name);
 		if (entry.isDirectory()) {
