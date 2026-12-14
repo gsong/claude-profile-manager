@@ -71,7 +71,7 @@ Usage:
   ccp migrate [--from <dir>] [--apply]
                                  Copy history from ~/.claude, or <dir>, into the
                                  profiles by binding; without --apply, only show the plan
-  ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]
+  ccp move-records <dir> --to <profile> [--path <new dir>] [--apply [--include-name-matches]]
                                  Move the records of a dir, and of the dirs below it,
                                  into a profile, renamed to <new dir> when given;
                                  without --apply, only show the plan
