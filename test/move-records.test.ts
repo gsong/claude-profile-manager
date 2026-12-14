@@ -520,7 +520,7 @@ test("ccp move-records moves a project dir with no transcript, such as one holdi
 	await makeProfiles(harness, "work", "client-a");
 	await noSessions(harness);
 	const app = join(harness.home, "src/app");
-	for (const dir of [app, join(harness.home, "src/app-b")]) {
+	for (const dir of [app, join(harness.home, "src/apps")]) {
 		const memory = join(
 			profilePath(harness, "work"),
 			"projects",
@@ -535,6 +535,112 @@ test("ccp move-records moves a project dir with no transcript, such as one holdi
 
 	expect(result.stdout).toBe(
 		`work -> client-a  projects/${projectDirName(app)}\n`,
+	);
+});
+
+test("ccp move-records moves a project dir with no transcript below the directory by its name, and flags it", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const org = join(harness.home, "src/org");
+	const one = join(org, "one");
+	const two = join(org, "two");
+	await addTranscript(harness, "work", one, "s1");
+	const memory = join(
+		profilePath(harness, "work"),
+		"projects",
+		projectDirName(two),
+		"memory",
+	);
+	await mkdir(memory, { recursive: true });
+	await writeFile(join(memory, "MEMORY.md"), "notes\n");
+
+	const dryRun = await harness.run(["move-records", org, "--to", "client-a"]);
+
+	expect(dryRun.stdout).toBe(
+		[
+			`work -> client-a  projects/${projectDirName(one)}`,
+			`work -> client-a  projects/${projectDirName(two)} (matched by name)`,
+			"",
+		].join("\n"),
+	);
+	expect(dryRun.stderr).toContain(
+		"(matched by name): the dir has no transcript, so only its name ties it to the directory",
+	);
+
+	const applied = await harness.run([
+		"move-records",
+		org,
+		"--to",
+		"client-a",
+		"--apply",
+	]);
+
+	expect(applied.exitCode).toBe(0);
+	expect(
+		await readFile(
+			join(
+				profilePath(harness, "client-a"),
+				"projects",
+				projectDirName(two),
+				"memory/MEMORY.md",
+			),
+			"utf8",
+		),
+	).toBe("notes\n");
+});
+
+test("ccp move-records flags a sibling's memory-only project dir whose name the directory's prefixes, since names are lossy", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(appBound);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const app = join(harness.home, "src/app");
+	const sibling = join(harness.home, "src/app-b");
+	const memory = join(
+		profilePath(harness, "work"),
+		"projects",
+		projectDirName(sibling),
+		"memory",
+	);
+	await mkdir(memory, { recursive: true });
+	await writeFile(join(memory, "MEMORY.md"), "");
+
+	const result = await harness.run(["move-records", app, "--to", "client-a"]);
+
+	expect(result.stdout).toBe(
+		`work -> client-a  projects/${projectDirName(sibling)} (matched by name)\n`,
+	);
+});
+
+test("ccp move-records --path renames a project dir it matched by name", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const org = join(harness.home, "src/org");
+	const moved = join(harness.home, "src/neworg");
+	const memory = join(
+		profilePath(harness, "work"),
+		"projects",
+		projectDirName(join(org, "two")),
+		"memory",
+	);
+	await mkdir(memory, { recursive: true });
+	await writeFile(join(memory, "MEMORY.md"), "");
+
+	const result = await harness.run([
+		"move-records",
+		org,
+		"--to",
+		"client-a",
+		"--path",
+		moved,
+	]);
+
+	expect(result.stdout).toBe(
+		`work -> client-a  projects/${projectDirName(join(org, "two"))} as projects/${projectDirName(join(moved, "two"))} (matched by name)\n`,
 	);
 });
 
