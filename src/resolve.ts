@@ -18,7 +18,7 @@ export interface ResolveInput {
 	home: string;
 }
 
-/** Picks the profile: the set CLAUDE_CONFIG_DIR, then the longest binding, then the default. */
+/** Picks the profile: the set CLAUDE_CONFIG_DIR, then the longest binding, then this Mac's default. */
 export function resolveProfile(input: ResolveInput): Resolution {
 	const { config, env, cwd, home } = input;
 	if (env.CLAUDE_CONFIG_DIR) {
@@ -26,10 +26,14 @@ export function resolveProfile(input: ResolveInput): Resolution {
 	}
 	const binding = longestBinding(config, cwd, home);
 	if (binding === undefined) {
+		const owner =
+			config.defaultFrom === undefined
+				? ""
+				: ` for this Mac, [machines.${config.defaultFrom}],`;
 		return listed(
 			config,
 			config.default,
-			`the default profile '${config.default}' is not in config.toml`,
+			`the default profile '${config.default}'${owner} is not in config.toml`,
 		);
 	}
 	return listed(

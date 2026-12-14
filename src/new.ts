@@ -33,7 +33,7 @@ export async function newProfile(
 	if (name === undefined) throw new UsageError("usage: ccp new <profile>");
 	checkProfileName(name);
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	if (!isListed(config, name)) {
 		throw new CcpError(
 			`no profile '${name}' in config.toml; add [profiles.${name}] with its org and label first`,

@@ -14,6 +14,11 @@ export interface Context {
 	stdout: Output;
 	stderr: Output;
 	/**
+	 * This Mac's name, which `[machines.<name>]` in config.toml matches. ccp
+	 * calls it only when the config has a `[machines]` table.
+	 */
+	machineName(): string;
+	/**
 	 * Replaces ccp with the program at `path`. It returns only when the
 	 * program can't start, or in tests, and gives the exit code to use.
 	 */

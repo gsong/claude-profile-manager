@@ -15,7 +15,7 @@ export async function bind(args: string[], ctx: Context): Promise<number> {
 		throw new UsageError("usage: ccp bind <profile> [dir]");
 	}
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	if (!isListed(config, profile)) {
 		throw new CcpError(`no profile '${profile}' in config.toml`);
 	}

@@ -34,7 +34,7 @@ export async function launchProfile(
 	ctx: Context,
 ): Promise<number> {
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	if (!isListed(config, name)) {
 		throw new CcpError(`no profile '${name}' in config.toml`);
 	}
@@ -53,7 +53,7 @@ export async function launchProfile(
  */
 export async function runShim(args: string[], ctx: Context): Promise<number> {
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	const cwd = await spelledUnderHome(ctx.cwd, home);
 	const resolution = resolveProfile({ config, env: ctx.env, cwd, home });
 	if (resolution.kind === "passthrough") {
