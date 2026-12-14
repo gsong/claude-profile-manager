@@ -39,6 +39,11 @@ org = "<claude.ai org id>"
 label = "Client A"
 color = "brightMagenta"
 
+# A Mac's own default, used in place of the top-level one on that Mac.
+# Match the name with `scutil --get LocalHostName`.
+[machines.mac-b]
+default = "client-a"
+
 [bindings]   # paths relative to ~
 "src/client-a" = "client-a"
 ```
@@ -120,7 +125,7 @@ ccp migrate
 ccp migrate --apply
 ```
 
-The plan lists each project dir, `file-history` dir and `history.jsonl` against the profile it goes to. Check that no client path lands in the default profile. Anything unbound goes there, so a missing binding shows up here. Fix it with `ccp bind`, then run the plan again.
+The plan lists each project dir, `file-history` dir and `history.jsonl` against the profile it goes to. Check that no client path lands in the default profile, or in this Mac's default when `[machines.<name>]` sets one. Anything unbound goes there, so a missing binding shows up here. Fix it with `ccp bind`, then run the plan again.
 
 Migrate copies and never moves, so `~/.claude` stays as it was. Running it again is safe: it copies only what is missing or newer. A second run after the current session ends picks up that session too.
 
@@ -144,6 +149,8 @@ A new Mac follows the same steps with less to do:
 1. Install ccp and the shim, as in steps 1 and 2 above.
 2. Clone the profile config, or write `config.toml` by hand.
 3. Run `ccp new` for each profile and log in to each one.
+
+A Mac used for one client only needs a login to that client's profile alone. Give it its own default under `[machines.<name>]`, named by `scutil --get LocalHostName`, so starts outside a bound dir use that profile and don't ask for a login to the top-level default.
 
 There's no history to migrate, and no old profile dirs to clear.
 

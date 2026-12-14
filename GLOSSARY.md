@@ -13,7 +13,7 @@ A named Claude config directory that holds exactly one account's login, history 
 _Avoid_: Config dir, environment, workspace
 
 **Default profile**:
-The profile a pane uses when nothing chose one. The profile config names it.
+The profile a pane uses when nothing chose one. The profile config names it, and can name a different one for each Mac.
 
 **Shared config**:
 The settings, instructions, hooks, skills and MCP configs that every profile uses. It lives in `~/.claude`, which belongs to no account.
