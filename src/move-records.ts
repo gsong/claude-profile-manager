@@ -48,6 +48,11 @@ export async function moveRecords(
 	}
 	const plan = await planMove(config, home, paths, options.to);
 	printPlan(plan, ctx);
+	if (plan.sources.some((source) => source.items.some((each) => each.byName))) {
+		ctx.stderr.write(
+			"(matched by name): the dir has no transcript, so only its name ties it to the directory. The name can't tell '/' from '-' or '.', so check it belongs before --apply.\n",
+		);
+	}
 	if (options.apply) {
 		await checkCanApply(plan, home, ctx);
 		await applyPlan(plan, home);
@@ -103,6 +108,8 @@ interface Paths {
 interface Item {
 	item: string;
 	as: string;
+	/** Set when only the dir's name, which is lossy, ties it to the directory. */
+	byName?: boolean;
 }
 
 /**
@@ -185,15 +192,21 @@ async function planSource(
 		const transcripts = await readTranscripts(join(source, "projects", name));
 		// A dir matches when its name is the directory's, since /resume finds
 		// sessions by that name, even if its transcripts record an older path
-		// or none. Names are lossy, so below the directory only cwd counts.
+		// or none. Below the directory its transcripts' cwd decides. A dir with
+		// no transcript, such as one holding only memory, falls back to its
+		// name. Names are lossy, so the plan flags that match.
 		const { cwd } = transcripts;
+		const byName =
+			cwd === undefined && name.startsWith(`${projectDirName(dir)}-`);
 		const matches =
 			name === projectDirName(dir) ||
-			(cwd !== undefined && isAtOrBelow(cwd, dir));
+			(cwd !== undefined && isAtOrBelow(cwd, dir)) ||
+			byName;
 		if (!matches) continue;
 		items.push({
 			item: `projects/${name}`,
 			as: `projects/${renamedFolder(name, paths)}`,
+			...(byName && { byName }),
 		});
 		sessions.push(...transcripts.sessions);
 	}
@@ -236,8 +249,9 @@ function printPlan(plan: Plan, ctx: Context): void {
 	for (const source of plan.sources) {
 		const line = (text: string) =>
 			ctx.stdout.write(`${source.from} -> ${plan.to}  ${text}\n`);
-		for (const { item, as } of source.items) {
-			line(item === as ? item : `${item} as ${as}`);
+		for (const { item, as, byName } of source.items) {
+			const moved = item === as ? item : `${item} as ${as}`;
+			line(byName ? `${moved} (matched by name)` : moved);
 		}
 		if (source.history.length > 0) {
 			line(`history.jsonl (${counted(source.history.length, "line")})`);
