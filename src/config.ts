@@ -34,11 +34,6 @@ export function profileConfigDir(home: string): string {
 	return join(home, ".config", "claude-profiles");
 }
 
-/** Per-Mac settings, under `[machines.<name>]`. */
-export interface MachineEntry {
-	default?: string;
-}
-
 /**
  * Reads and checks `config.toml` from the profile config, with this Mac's
  * default in place of the top-level one. `machineName` gives this Mac's name;
@@ -54,7 +49,7 @@ export async function loadConfig(
 		throw new CcpError(`no profile config at ${path}`);
 	}
 	let raw: Partial<ProfileConfig> & {
-		machines?: Record<string, MachineEntry>;
+		machines?: unknown;
 	};
 	try {
 		raw = Bun.TOML.parse(await file.text()) as typeof raw;
@@ -75,14 +70,25 @@ export async function loadConfig(
 /** `config` with `machine`'s default, when `machines` gives it one. */
 function withMachineDefault(
 	config: ProfileConfig,
-	machines: Record<string, MachineEntry>,
+	machines: unknown,
 	machine: string,
 ): ProfileConfig {
+	if (!isTable(machines)) throw new CcpError("[machines] must be a table");
 	if (!Object.hasOwn(machines, machine)) return config;
 	const entry = machines[machine];
-	if (entry?.default === undefined) return config;
+	if (!isTable(entry)) {
+		throw new CcpError(
+			`[machines.${machine}] must be a table with a default profile name`,
+		);
+	}
+	if (entry.default === undefined) return config;
 	if (typeof entry.default !== "string") {
 		throw new CcpError(`[machines.${machine}] default must be a profile name`);
 	}
 	return { ...config, default: entry.default, defaultFrom: machine };
+}
+
+/** Whether `value` is a TOML table: a plain object, not an array or a scalar. */
+function isTable(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -388,3 +388,21 @@ test("ccp migrate sends unbound records to this Mac's default, not the top-level
 		].join("\n"),
 	);
 });
+
+test("ccp migrate refuses, before planning, when unbound records would go to a Mac default that config.toml doesn't list", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[machines.mac-b]\ndefault = "missing"\n`,
+	);
+	await makeProfiles(harness, "work", "client-a");
+	const source = join(harness.home, ".claude");
+	await addTranscript(source, join(harness.home, "src/other"), "s1");
+
+	const result = await harness.run(["migrate"], { machine: "mac-b" });
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stdout).toBe("");
+	expect(result.stderr).toBe(
+		"ccp: the default profile 'missing' for this Mac, [machines.mac-b], is not in config.toml\n",
+	);
+});

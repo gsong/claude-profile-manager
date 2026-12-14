@@ -348,3 +348,33 @@ test("a Mac's default that isn't a string is an error naming the Mac", async () 
 		"ccp: [machines.mac-b] default must be a profile name\n",
 	);
 });
+
+test("a [machines] entry for this Mac that isn't a table is an error naming the Mac", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`${twoProfiles}\n[machines]\nmac-b = "client-a"\n`);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+	});
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe(
+		"ccp: [machines.mac-b] must be a table with a default profile name\n",
+	);
+	expect(result.exec).toBeUndefined();
+});
+
+test("a top-level machines that isn't a table is an error", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`machines = "mac-b"\n${twoProfiles}`);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+	});
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe("ccp: [machines] must be a table\n");
+	expect(result.exec).toBeUndefined();
+});
