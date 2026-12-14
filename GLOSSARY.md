@@ -27,6 +27,10 @@ _Avoid_: Extra settings, per-profile config
 A rule that ties a directory, and everything below it, to one profile.
 _Avoid_: Mapping, association
 
+**Move**:
+A record that a directory's records left one path for another and now belong to one profile. Migrate follows it.
+_Avoid_: Rename, redirect, migration
+
 **Profile config**:
-The private, synced record of every profile's account, label and overlay, plus the bindings and the default profile.
+The private, synced record of every profile's account, label and overlay, plus the bindings, the moves and the default profile.
 _Avoid_: Data repo, private repo, accounts file
