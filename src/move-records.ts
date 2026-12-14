@@ -4,6 +4,7 @@ import { isListed, loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf } from "./launch.ts";
+import { recordMove } from "./moves.ts";
 import {
 	counted,
 	isAtOrBelow,
@@ -14,9 +15,14 @@ import {
 	type ProjectState,
 	parseLine,
 	projectDirName,
+	type Rename,
 	readJson,
 	readLines,
 	readTranscripts,
+	renamedFolder,
+	renamedHistoryLine,
+	renamedState,
+	renamedTranscript,
 	writePrivate,
 } from "./records.ts";
 import { profileDir, profileForDir, resolveProfile } from "./resolve.ts";
@@ -63,6 +69,7 @@ export async function moveRecords(
 			);
 		}
 		await checkCanApply(plan, home, ctx);
+		await recordMove(config, home, { ...paths, profile: options.to });
 		await applyPlan(plan, home);
 	}
 	const bound = profileForDir(config, paths.to, home);
@@ -126,7 +133,8 @@ interface Item {
 
 /**
  * Throws unless the target profile has its dir, no claude runs in either
- * path, and no file the plan moves already exists in the target.
+ * path, and no file the plan moves exists in the target with other content.
+ * A target file that equals the moved source counts as already moved.
  */
 async function checkCanApply(
 	plan: Plan,
@@ -144,17 +152,33 @@ async function checkCanApply(
 		);
 	}
 	const target = profileDir(home, to);
+	const rename = renamer(paths);
 	for (const source of plan.sources) {
 		const from = profileDir(home, source.from);
 		for (const { item, as } of source.items) {
 			if (join(from, item) === join(target, as)) continue;
 			for (const file of await filesIn(join(from, item))) {
-				if (await Bun.file(join(target, as, file)).exists()) {
+				const existing = Bun.file(join(target, as, file));
+				if (!(await existing.exists())) continue;
+				// A copy that matches is the same record, moved before.
+				const moved = await movedText(join(from, item, file), item, rename);
+				if (moved !== (await existing.text())) {
 					throw new CcpError(`${to} already has ${as}/${file}; nothing moved`);
 				}
 			}
 		}
 	}
+}
+
+/** The text a file under `item` has once moved: a transcript gets its cwds renamed. */
+async function movedText(
+	path: string,
+	item: string,
+	rename: Rename,
+): Promise<string> {
+	const text = await readFile(path, "utf8");
+	const renames = item.startsWith("projects/") && path.endsWith(".jsonl");
+	return renames ? renamedTranscript(text, rename) : text;
 }
 
 /** What moves out of one profile into the target. */
@@ -341,24 +365,27 @@ function printPlan(plan: Plan, ctx: Context): void {
 
 async function applyPlan(plan: Plan, home: string): Promise<void> {
 	const { paths } = plan;
+	const rename = renamer(paths);
 	const target = profileDir(home, plan.to);
 	for (const source of plan.sources) {
 		const from = profileDir(home, source.from);
 		for (const { item, as } of source.items) {
 			await moveTree(join(from, item), join(target, as));
 			if (item.startsWith("projects/") && paths.from !== paths.to) {
-				await renameCwds(join(target, as), paths);
+				await renameCwds(join(target, as), rename);
 			}
 		}
 		// Each write goes into the target first, so a failure between the
 		// writes leaves the records in both profiles, never in neither.
 		if (source.history.length > 0) {
-			const lines = source.history.map((line) => renamedLine(line, paths));
+			const lines = source.history.map((line) =>
+				renamedHistoryLine(line, rename),
+			);
 			await mergeHistory(join(target, "history.jsonl"), lines);
 			await dropLines(join(from, "history.jsonl"), source.history);
 		}
 		if (hasEntries(source.state)) {
-			const state = renamedState(source.state, paths);
+			const state = renamedState(source.state, rename);
 			await mergeState(join(target, ".claude.json"), state, {
 				overwrite: true,
 			});
@@ -415,90 +442,29 @@ async function moveTree(from: string, to: string): Promise<void> {
 }
 
 /**
- * Rewrites, in each transcript under `dir`, every `cwd` at or below the old
- * path to the same place under the new one. Other lines keep their bytes.
+ * Rewrites, in each transcript under `dir`, every `cwd` the rename changes.
+ * Other lines keep their bytes.
  */
-async function renameCwds(dir: string, paths: Paths): Promise<void> {
+async function renameCwds(dir: string, rename: Rename): Promise<void> {
 	for (const entry of await readdir(dir, { withFileTypes: true })) {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory()) {
-			await renameCwds(path, paths);
+			await renameCwds(path, rename);
 			continue;
 		}
 		if (!entry.name.endsWith(".jsonl")) continue;
 		const text = await readFile(path, "utf8");
-		const lines = text.split("\n").map((line) => renamedCwdLine(line, paths));
-		const rewritten = lines.join("\n");
+		const rewritten = renamedTranscript(text, rename);
 		if (rewritten !== text) await writePrivate(path, rewritten);
 	}
 }
 
-/**
- * A transcript line with every `cwd` key, at any depth, at or below the old
- * path moved under the new one. A line that `JSON.stringify` wouldn't write
- * back byte for byte stays as it is, so no other bytes change.
- */
-function renamedCwdLine(line: string, paths: Paths): string {
-	const parsed = parseLine(line);
-	if (parsed === undefined || JSON.stringify(parsed) !== line) return line;
-	return JSON.stringify(withCwdsRenamed(parsed, paths));
-}
-
-/** `value` with each `cwd` key at or below the old path under the new one. */
-function withCwdsRenamed(value: unknown, paths: Paths): unknown {
-	if (Array.isArray(value))
-		return value.map((each) => withCwdsRenamed(each, paths));
-	if (typeof value !== "object" || value === null) return value;
-	return Object.fromEntries(
-		Object.entries(value).map(([key, each]) => [
-			key,
-			key === "cwd" && typeof each === "string" && isAtOrBelow(each, paths.from)
-				? renamed(each, paths)
-				: withCwdsRenamed(each, paths),
-		]),
-	);
-}
-
-/** A history.jsonl line with its `project` under the new path. */
-function renamedLine(line: string, paths: Paths): string {
-	if (paths.from === paths.to) return line;
-	const parsed = parseLine(line) as Record<string, unknown>;
-	return JSON.stringify({
-		...parsed,
-		project: renamed(parsed.project as string, paths),
-	});
-}
-
-/** `state` with each path under the new one. */
-function renamedState(state: ProjectState, paths: Paths): ProjectState {
-	const projects = Object.fromEntries(
-		Object.entries(state.projects).map(([dir, settings]) => [
-			renamed(dir, paths),
-			settings,
-		]),
-	);
-	const githubRepoPaths = Object.fromEntries(
-		Object.entries(state.githubRepoPaths).map(([repo, dirs]) => [
-			repo,
-			dirs.map((dir) => renamed(dir, paths)),
-		]),
-	);
-	return { projects, githubRepoPaths };
-}
-
-/**
- * The project dir name `name` takes under the new path. Claude names the dir
- * after its path, with each `/` and `.` turned into `-`.
- */
-function renamedFolder(name: string, paths: Paths): string {
-	const from = projectDirName(paths.from);
-	if (name !== from && !name.startsWith(`${from}-`)) return name;
-	return projectDirName(paths.to) + name.slice(from.length);
-}
-
-/** `path`, at or below the old path, moved to the same place under the new one. */
-function renamed(path: string, paths: Paths): string {
-	return paths.to + path.slice(paths.from.length);
+/** Renames a path at or below the old path to the same place under the new one. */
+function renamer(paths: Paths): Rename {
+	return (path) =>
+		isAtOrBelow(path, paths.from)
+			? paths.to + path.slice(paths.from.length)
+			: path;
 }
 
 /** The paths of the files under `dir`, relative to it. */
