@@ -24,7 +24,8 @@ A `claude` shim sits ahead of the real binary on your PATH ([ADR 0002](docs/adr/
 
 1. A `CLAUDE_CONFIG_DIR` that is already set.
 2. The longest **binding** that matches the current directory.
-3. The **default profile**.
+3. This Mac's **default profile**, when the profile config sets one for it under `[machines.<name>]`.
+4. The top-level **default profile**.
 
 It then sets `CLAUDE_CONFIG_DIR`, adds the overlay and runs the real `claude`.
 
@@ -41,9 +42,14 @@ label = "Work"
 org = "<claude.ai org id>"
 label = "Client A"
 
+[machines.mac-b]   # this Mac's name, from `scutil --get LocalHostName`
+default = "client-a"
+
 [bindings]   # paths relative to ~
 "src/client-a" = "client-a"
 ```
+
+A `[machines.<name>]` table gives one Mac its own default. ccp matches `<name>` against `scutil --get LocalHostName`, or `hostname -s` when that gives nothing. A Mac used for one client can then start in that client's profile outside any bound dir, without a login to the top-level default. Bindings still beat it, and a Mac with no table uses the top-level default.
 
 ## Install
 
@@ -63,7 +69,7 @@ When the shim isn't the first `claude` on your PATH, `ccp install-shim` prints a
 - `ccp <profile> [command...]` runs a command under that profile. The command defaults to `claude`, and `ccp client-a ccmcp` works too.
 - `ccp new <profile>` creates the profile directory and its symlinks. The profile must already be in `config.toml`.
 - `ccp bind <profile> [dir]` binds a directory to a profile.
-- `ccp migrate [--from <dir>] [--apply]` copies history out of an existing `~/.claude`, or another config dir, into the profiles. It splits transcripts, `file-history`, `history.jsonl` and the per-project entries in `.claude.json` by binding. Anything unbound goes to the default profile. Without `--apply` it prints the plan and copies nothing. It never changes the source, and when a file exists on both sides the newer copy wins.
+- `ccp migrate [--from <dir>] [--apply]` copies history out of an existing `~/.claude`, or another config dir, into the profiles. It splits transcripts, `file-history`, `history.jsonl` and the per-project entries in `.claude.json` by binding. Anything unbound goes to this Mac's default profile. Without `--apply` it prints the plan and copies nothing. It never changes the source, and when a file exists on both sides the newer copy wins.
 - `ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]` moves a directory's records out of the other profiles into one profile. Use it after `ccp bind` changes the binding of a directory that already has sessions, or after a repo moves to a path bound to another profile. It moves the directory's transcripts, their `file-history`, its `history.jsonl` lines and its `.claude.json` entries, along with those of every directory below it. With `--path`, every record is renamed to the new path, the `cwd` in each transcript line included. Without `--apply` it prints the plan and moves nothing. It refuses to move while a `claude` session runs in either path.
 - `ccp install-shim` puts the `claude` shim on your PATH.
 
