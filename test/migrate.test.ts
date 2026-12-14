@@ -358,3 +358,33 @@ test("ccp migrate --apply copies nothing when a receiving profile has no dir yet
 		[],
 	);
 });
+
+test("ccp migrate sends unbound records to this Mac's default, not the top-level one", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[machines.mac-b]\ndefault = "client-a"\n\n[bindings]\n"src/work" = "work"\n`,
+	);
+	await makeProfiles(harness, "work", "client-a");
+	const source = join(harness.home, ".claude");
+	const bound = join(harness.home, "src/work");
+	const other = join(harness.home, "src/other");
+	await addTranscript(source, bound, "s1");
+	await addTranscript(source, other, "s2");
+	const memoryOnly = projectDirName(join(harness.home, "scratch"));
+	await mkdir(join(source, "projects", memoryOnly, "memory"), {
+		recursive: true,
+	});
+	await writeFile(join(source, "history.jsonl"), `${historyLine(other, 1)}\n`);
+
+	const result = await harness.run(["migrate"], { machine: "mac-b" });
+
+	expect(result.stdout).toBe(
+		[
+			`client-a  projects/${memoryOnly}`,
+			`client-a  projects/${projectDirName(other)}`,
+			`work      projects/${projectDirName(bound)}`,
+			"client-a  history.jsonl (1 line)",
+			"",
+		].join("\n"),
+	);
+});

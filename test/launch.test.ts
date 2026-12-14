@@ -253,3 +253,98 @@ test("a profile name that is an Object property, such as constructor, isn't a li
 		stderr: "ccp: no profile 'constructor' in config.toml\n",
 	});
 });
+
+/** twoProfiles, with `mac-b` defaulting to client-a and `src/work` bound to work. */
+const perMac = `${twoProfiles}
+[machines.mac-b]
+default = "client-a"
+
+[bindings]
+"src/work" = "work"
+`;
+
+test("started as claude outside any binding, ccp picks this Mac's default", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(perMac);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+	});
+
+	expect(result.exitCode).toBe(0);
+	expect(result.exec?.env.CCP_PROFILE).toBe("client-a");
+});
+
+test("started as claude in a bound dir, the binding beats this Mac's default", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(perMac);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+		cwd: join(harness.home, "src/work/app"),
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("work");
+});
+
+test("started as claude with CLAUDE_CONFIG_DIR set to a profile, it beats this Mac's default", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(perMac);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+		env: {
+			CLAUDE_CONFIG_DIR: join(harness.home, ".claude-profiles", "work"),
+		},
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("work");
+});
+
+test("started as claude on a Mac with no [machines] entry, ccp picks the top-level default", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(perMac);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-c",
+	});
+
+	expect(result.exec?.env.CCP_PROFILE).toBe("work");
+});
+
+test("a Mac's default that names no listed profile is an error naming it and the Mac", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[machines.mac-b]\ndefault = "missing"\n`,
+	);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+	});
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe(
+		"ccp: the default profile 'missing' for this Mac, [machines.mac-b], is not in config.toml\n",
+	);
+	expect(result.exec).toBeUndefined();
+});
+
+test("a Mac's default that isn't a string is an error naming the Mac", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(`${twoProfiles}\n[machines.mac-b]\ndefault = 1\n`);
+
+	const result = await harness.run([], {
+		invokedAs: "claude",
+		machine: "mac-b",
+	});
+
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toBe(
+		"ccp: [machines.mac-b] default must be a profile name\n",
+	);
+});

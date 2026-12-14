@@ -32,6 +32,8 @@ export interface RunOptions {
 	cwd?: string;
 	/** The path of the running ccp binary, in place of the harness's `self`. */
 	self?: string;
+	/** This Mac's name, as ccp sees it. `test-mac` by default. */
+	machine?: string;
 	/** Env vars over the defaults (HOME, PATH, TMPDIR). `undefined` unsets one. */
 	env?: Record<string, string | undefined>;
 }
@@ -143,6 +145,7 @@ export async function createHarness(): Promise<Harness> {
 				invokedAs: options.invokedAs ?? "ccp",
 				cwd: options.cwd ?? home,
 				self: options.self ?? self,
+				machineName: () => options.machine ?? "test-mac",
 				stdout: {
 					write: (text) => {
 						stdout += text;

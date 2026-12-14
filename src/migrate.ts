@@ -26,7 +26,7 @@ import { profileDir, profileForDir } from "./resolve.ts";
 export async function migrate(args: string[], ctx: Context): Promise<number> {
 	const options = parseArgs(args);
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	const source = sourceOf(options.from, ctx.cwd, home);
 	const plan = await planCopies(source, config, home);
 	printPlan(plan, config, ctx);

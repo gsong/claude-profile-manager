@@ -33,7 +33,7 @@ export async function moveRecords(
 ): Promise<number> {
 	const options = parseArgs(args);
 	const home = homeOf(ctx);
-	const config = await loadConfig(home);
+	const config = await loadConfig(home, ctx.machineName);
 	if (!isListed(config, options.to)) {
 		throw new CcpError(`no profile '${options.to}' in config.toml`);
 	}
