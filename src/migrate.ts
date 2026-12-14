@@ -17,7 +17,7 @@ import {
 	readLines,
 	readTranscripts,
 } from "./records.ts";
-import { profileDir, profileForDir } from "./resolve.ts";
+import { checkDefaultListed, profileDir, profileForDir } from "./resolve.ts";
 
 /**
  * `ccp migrate [--from <dir>] [--apply]`: copies a config dir's history into
@@ -29,6 +29,7 @@ export async function migrate(args: string[], ctx: Context): Promise<number> {
 	const config = await loadConfig(home, ctx.machineName);
 	const source = sourceOf(options.from, ctx.cwd, home);
 	const plan = await planCopies(source, config, home);
+	if (planProfiles(plan).has(config.default)) checkDefaultListed(config);
 	printPlan(plan, config, ctx);
 	if (!options.apply) {
 		ctx.stderr.write(
@@ -89,18 +90,22 @@ function printPlan(plan: Plan, config: ProfileConfig, ctx: Context): void {
 
 /** Throws unless every profile the plan sends data to has its dir. */
 async function checkProfileDirs(plan: Plan, home: string): Promise<void> {
-	const profiles = new Set([
-		...plan.copies.map((copy) => copy.profile),
-		...plan.history.keys(),
-		...plan.state.keys(),
-	]);
-	for (const profile of [...profiles].sort()) {
+	for (const profile of [...planProfiles(plan)].sort()) {
 		if (!(await isDir(profileDir(home, profile)))) {
 			throw new CcpError(
 				`no profile dir for ${profile}; run 'ccp new ${profile}' first`,
 			);
 		}
 	}
+}
+
+/** Every profile the plan copies anything into. */
+function planProfiles(plan: Plan): Set<string> {
+	return new Set([
+		...plan.copies.map((copy) => copy.profile),
+		...plan.history.keys(),
+		...plan.state.keys(),
+	]);
 }
 
 async function applyPlan(plan: Plan, source: Source, home: string) {

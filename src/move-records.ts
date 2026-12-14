@@ -19,7 +19,7 @@ import {
 	readTranscripts,
 	writePrivate,
 } from "./records.ts";
-import { profileDir, profileForDir } from "./resolve.ts";
+import { profileDir, profileForDir, resolveProfile } from "./resolve.ts";
 import { sessionIn } from "./sessions.ts";
 
 /**
@@ -55,7 +55,7 @@ export async function moveRecords(
 	const bound = profileForDir(config, paths.to, home);
 	if (bound !== options.to) {
 		ctx.stderr.write(
-			`New sessions in ${paths.to} run under ${bound}. Run 'ccp bind ${options.to} ${paths.to}' to send them to ${options.to}.\n`,
+			`New sessions in ${paths.to} ${newSessionFate(config, paths.to, home)}. Run 'ccp bind ${options.to} ${paths.to}' to send them to ${options.to}.\n`,
 		);
 	}
 	if (!options.apply) {
@@ -423,4 +423,19 @@ function hasEntries(state: ProjectState): boolean {
 			Object.keys(state.githubRepoPaths).length >
 		0
 	);
+}
+
+/** What a new session in `dir` does: the profile it runs under, or why it would fail. */
+function newSessionFate(
+	config: ProfileConfig,
+	dir: string,
+	home: string,
+): string {
+	try {
+		const resolution = resolveProfile({ config, env: {}, cwd: dir, home });
+		return `run under ${resolution.kind === "profile" ? resolution.name : "no profile"}`;
+	} catch (error) {
+		if (!(error instanceof CcpError)) throw error;
+		return `would fail: ${error.message}`;
+	}
 }

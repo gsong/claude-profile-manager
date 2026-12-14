@@ -692,3 +692,26 @@ async function moveTranscriptWithPath(line: (cwd: string) => string) {
 	);
 	return { app, moved, transcript };
 }
+
+test("ccp move-records warns that new sessions would fail when the directory falls to a Mac default config.toml doesn't list", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[machines.mac-b]\ndefault = "missing"\n`,
+	);
+	await makeProfiles(harness, "work", "client-a");
+	await noSessions(harness);
+	const app = join(harness.home, "src/app");
+	await addTranscript(harness, "work", app, "s1");
+
+	const result = await harness.run(["move-records", app, "--to", "client-a"], {
+		machine: "mac-b",
+	});
+
+	expect(result.stderr).toBe(
+		[
+			`New sessions in ${app} would fail: the default profile 'missing' for this Mac, [machines.mac-b], is not in config.toml. Run 'ccp bind client-a ${app}' to send them to client-a.`,
+			"Dry run: nothing moved. Run again with --apply to move.",
+			"",
+		].join("\n"),
+	);
+});

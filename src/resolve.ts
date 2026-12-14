@@ -26,20 +26,25 @@ export function resolveProfile(input: ResolveInput): Resolution {
 	}
 	const binding = longestBinding(config, cwd, home);
 	if (binding === undefined) {
-		const owner =
-			config.defaultFrom === undefined
-				? ""
-				: ` for this Mac, [machines.${config.defaultFrom}],`;
-		return listed(
-			config,
-			config.default,
-			`the default profile '${config.default}'${owner} is not in config.toml`,
-		);
+		checkDefaultListed(config);
+		return { kind: "profile", name: config.default };
 	}
 	return listed(
 		config,
 		binding.name,
 		`the binding for ~/${binding.dir} names profile '${binding.name}', which is not in config.toml`,
+	);
+}
+
+/** Throws a CcpError naming the default, and the Mac that set it, when the config doesn't list it. */
+export function checkDefaultListed(config: ProfileConfig): void {
+	if (isListed(config, config.default)) return;
+	const owner =
+		config.defaultFrom === undefined
+			? ""
+			: ` for this Mac, [machines.${config.defaultFrom}],`;
+	throw new CcpError(
+		`the default profile '${config.default}'${owner} is not in config.toml`,
 	);
 }
 
