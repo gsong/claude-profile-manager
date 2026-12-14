@@ -19,6 +19,66 @@ export function isAtOrBelow(path: string, dir: string): boolean {
 	return path === dir || path.startsWith(`${dir}/`);
 }
 
+/** Where a path's records now live; a path it leaves alone comes back unchanged. */
+export type Rename = (path: string) => string;
+
+/**
+ * The project dir name `name` takes when `from` moves to `to`. Claude names
+ * the dir after its path, with each `/` and `.` turned into `-`.
+ */
+export function renamedFolder(
+	name: string,
+	{ from, to }: { from: string; to: string },
+): string {
+	const encoded = projectDirName(from);
+	if (name !== encoded && !name.startsWith(`${encoded}-`)) return name;
+	return projectDirName(to) + name.slice(encoded.length);
+}
+
+/**
+ * A transcript's text with every `cwd` key, at any depth, renamed. A line
+ * that `JSON.stringify` wouldn't write back byte for byte stays as it is, so
+ * no other bytes change.
+ */
+export function renamedTranscript(text: string, rename: Rename): string {
+	return text
+		.split("\n")
+		.map((line) => {
+			const parsed = parseLine(line);
+			if (parsed === undefined || JSON.stringify(parsed) !== line) return line;
+			return JSON.stringify(withCwdsRenamed(parsed, rename));
+		})
+		.join("\n");
+}
+
+/** A history.jsonl line with its `project` renamed. */
+export function renamedHistoryLine(line: string, rename: Rename): string {
+	const parsed = parseLine(line);
+	const project = parsed?.project;
+	if (typeof project !== "string" || rename(project) === project) return line;
+	return JSON.stringify({ ...parsed, project: rename(project) });
+}
+
+/** `state` with each path renamed. */
+export function renamedState(
+	state: ProjectState,
+	rename: Rename,
+): ProjectState {
+	const projects = Object.fromEntries(
+		Object.entries(state.projects).map(([dir, settings]) => [
+			rename(dir),
+			settings,
+		]),
+	);
+	const githubRepoPaths = Object.fromEntries(
+		Object.entries(state.githubRepoPaths).map(([repo, dirs]) => [
+			repo,
+			dirs.map(rename),
+		]),
+	);
+	return { projects, githubRepoPaths };
+}
+
 /** The session ids of a project dir's transcripts, and the first cwd they record. */
 export async function readTranscripts(
 	dir: string,
@@ -132,4 +192,19 @@ async function firstCwd(path: string): Promise<string | undefined> {
 		if (typeof cwd === "string") return cwd;
 	}
 	return undefined;
+}
+
+/** `value` with each `cwd` key renamed. */
+function withCwdsRenamed(value: unknown, rename: Rename): unknown {
+	if (Array.isArray(value))
+		return value.map((each) => withCwdsRenamed(each, rename));
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, each]) => [
+			key,
+			key === "cwd" && typeof each === "string"
+				? rename(each)
+				: withCwdsRenamed(each, rename),
+		]),
+	);
 }

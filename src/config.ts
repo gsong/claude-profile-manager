@@ -22,6 +22,14 @@ export interface ProfileConfig {
 	bindings: Record<string, string>;
 	/** Items in ~/.claude, beyond the standard ones, that every profile links. */
 	shared?: string[];
+	/** Directory, relative to home, mapped to where its records moved. */
+	moves?: Record<string, Move>;
+}
+
+/** Where one directory's records went: a path, relative to home, in one profile. */
+export interface Move {
+	to: string;
+	profile: string;
 }
 
 /** Whether the config lists profile `name`. Object property names like `constructor` don't count. */
@@ -61,6 +69,7 @@ export async function loadConfig(
 		profiles: raw.profiles ?? {},
 		bindings: raw.bindings ?? {},
 		shared: raw.shared ?? [],
+		moves: raw.moves ?? {},
 	};
 	return raw.machines === undefined
 		? config

@@ -37,17 +37,7 @@ export async function bind(args: string[], ctx: Context): Promise<number> {
 		ctx.stdout.write(`~/${key}: ${profile}, unchanged\n`);
 		return 0;
 	}
-	const path = join(profileConfigDir(home), "config.toml");
-	const edited = withBinding(await Bun.file(path).text(), key, profile);
-	if (!bindsTo(edited, key, profile, config.bindings)) {
-		throw new CcpError(
-			`couldn't add the binding to config.toml safely; add ${JSON.stringify(key)} = ${JSON.stringify(profile)} under [bindings] by hand`,
-		);
-	}
-	// A new file renamed over the old one, so a failed write can't truncate it.
-	const partial = `${path}.${crypto.randomUUID()}`;
-	await writeFile(partial, edited);
-	await rename(partial, path);
+	await addConfigEntry(home, "bindings", key, profile, config.bindings);
 	const change =
 		before === undefined ? profile : `was ${before}, now ${profile}`;
 	ctx.stdout.write(`~/${key}: ${change}\n`);
@@ -55,24 +45,63 @@ export async function bind(args: string[], ctx: Context): Promise<number> {
 }
 
 /**
- * `text` with a binding line for `key` added after the last line of the
- * [bindings] table, or in a new table at the end when there is none.
+ * Adds `key = value` to the `[table]` table of config.toml, or replaces the
+ * entry `key` already has. It edits the file as text, so comments and layout
+ * stay. `entries` is the table as loadConfig parsed it.
  */
-function withBinding(text: string, key: string, profile: string): string {
-	const line = `${JSON.stringify(key)} = ${JSON.stringify(profile)}`;
+export async function addConfigEntry(
+	home: string,
+	table: string,
+	key: string,
+	value: string | Record<string, string>,
+	entries: Record<string, unknown>,
+): Promise<void> {
+	const path = join(profileConfigDir(home), "config.toml");
+	const line = `${JSON.stringify(key)} = ${tomlValue(value)}`;
+	const edited = withEntry(await Bun.file(path).text(), table, key, line);
+	if (!holds(edited, table, { ...entries, [key]: value })) {
+		throw new CcpError(
+			`couldn't add the ${table.replace(/s$/, "")} to config.toml safely; add ${line} under [${table}] by hand`,
+		);
+	}
+	// A new file renamed over the old one, so a failed write can't truncate it.
+	const partial = `${path}.${crypto.randomUUID()}`;
+	await writeFile(partial, edited);
+	await rename(partial, path);
+}
+
+/** `value` as TOML: a string, or an inline table of strings. */
+function tomlValue(value: string | Record<string, string>): string {
+	if (typeof value === "string") return JSON.stringify(value);
+	const pairs = Object.entries(value).map(
+		([key, each]) => `${key} = ${JSON.stringify(each)}`,
+	);
+	return `{ ${pairs.join(", ")} }`;
+}
+
+/**
+ * `text` with `line`, the entry for `key`, added after the last line of the
+ * `[table]` table, or in a new table at the end when there is none.
+ */
+function withEntry(
+	text: string,
+	table: string,
+	key: string,
+	line: string,
+): string {
 	const lines = text.split("\n");
-	const header = lines.findIndex((each) =>
-		/^\s*\[bindings\]\s*(#.*)?$/.test(each),
+	const header = lines.findIndex(
+		(each) => each.replace(/#.*$/, "").trim() === `[${table}]`,
 	);
 	if (header === -1) {
 		const ending = text.endsWith("\n") ? "" : "\n";
-		return `${text}${ending}\n[bindings]\n${line}\n`;
+		return `${text}${ending}\n[${table}]\n${line}\n`;
 	}
 	let last = header;
 	for (let index = header + 1; index < lines.length; index++) {
 		const each = lines[index] as string;
 		if (/^\s*\[/.test(each)) break;
-		if (bindsKey(each, key)) {
+		if (holdsKey(each, key)) {
 			lines[index] = line;
 			return lines.join("\n");
 		}
@@ -82,8 +111,8 @@ function withBinding(text: string, key: string, profile: string): string {
 	return lines.join("\n");
 }
 
-/** Whether one line of the [bindings] table is the binding for `key`. */
-function bindsKey(line: string, key: string): boolean {
+/** Whether one line of a table is the entry for `key`. */
+function holdsKey(line: string, key: string): boolean {
 	try {
 		return Object.hasOwn(Bun.TOML.parse(line), key);
 	} catch {
@@ -92,19 +121,17 @@ function bindsKey(line: string, key: string): boolean {
 }
 
 /**
- * Whether `edited` parses with `key` bound to `profile` and every other
- * binding as it was, so a text edit that went wrong never reaches the file.
+ * Whether `edited` parses with `[table]` equal to `expected`, so a text edit
+ * that went wrong never reaches the file.
  */
-function bindsTo(
+function holds(
 	edited: string,
-	key: string,
-	profile: string,
-	bindings: Record<string, string>,
+	table: string,
+	expected: Record<string, unknown>,
 ): boolean {
 	try {
-		const parsed = Bun.TOML.parse(edited) as { bindings?: unknown };
-		const expected = { ...bindings, [key]: profile };
-		return Bun.deepEquals(parsed.bindings, expected);
+		const parsed = Bun.TOML.parse(edited) as Record<string, unknown>;
+		return Bun.deepEquals(parsed[table], expected);
 	} catch {
 		return false;
 	}

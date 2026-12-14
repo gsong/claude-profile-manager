@@ -1,9 +1,18 @@
-import { cp, mkdir, readdir, stat } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, stat, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
 import { homeOf } from "./launch.ts";
+import {
+	chainFor,
+	chainForName,
+	movedFolder,
+	movesOf,
+	type Route,
+	routeFor,
+	type Step,
+} from "./moves.ts";
 import {
 	counted,
 	isDir,
@@ -13,11 +22,16 @@ import {
 	type ProjectState,
 	parseLine,
 	projectDirName,
+	type Rename,
 	readJson,
 	readLines,
 	readTranscripts,
+	renamedHistoryLine,
+	renamedState,
+	renamedTranscript,
+	writePrivate,
 } from "./records.ts";
-import { checkDefaultListed, profileDir, profileForDir } from "./resolve.ts";
+import { checkDefaultListed, profileDir } from "./resolve.ts";
 
 /**
  * `ccp migrate [--from <dir>] [--apply]`: copies a config dir's history into
@@ -73,7 +87,9 @@ function printPlan(plan: Plan, config: ProfileConfig, ctx: Context): void {
 	const width = Math.max(...Object.keys(config.profiles).map((n) => n.length));
 	const line = (profile: string, text: string) =>
 		ctx.stdout.write(`${profile.padEnd(width)}  ${text}\n`);
-	for (const copy of plan.copies) line(copy.profile, copy.item);
+	for (const { profile, item, as } of plan.copies) {
+		line(profile, item === as ? item : `${item} as ${as}`);
+	}
 	for (const [profile, lines] of plan.history) {
 		line(profile, `history.jsonl (${counted(lines.length, "line")})`);
 	}
@@ -112,7 +128,8 @@ async function applyPlan(plan: Plan, source: Source, home: string) {
 	for (const copy of plan.copies) {
 		await copyNewer(
 			join(source.dir, copy.item),
-			join(profileDir(home, copy.profile), copy.item),
+			join(profileDir(home, copy.profile), copy.as),
+			copy.rename,
 		);
 	}
 	for (const [profile, lines] of plan.history) {
@@ -123,10 +140,15 @@ async function applyPlan(plan: Plan, source: Source, home: string) {
 	}
 }
 
-/** One item, a path relative to the source dir, bound for one profile. */
+/**
+ * One item, a path relative to the source dir, bound for one profile, where
+ * it takes the path `as`. `rename` renames the cwds in its transcripts.
+ */
 interface Copy {
 	profile: string;
 	item: string;
+	as: string;
+	rename?: Rename;
 }
 
 interface Plan {
@@ -145,50 +167,77 @@ interface Source {
 	state: string;
 }
 
-/** Works out which profile each item in the source goes to. */
+/** Works out which profile each item in the source goes to, and the path it takes there. */
 async function planCopies(
 	from: Source,
 	config: ProfileConfig,
 	home: string,
 ): Promise<Plan> {
 	const source = from.dir;
+	const route = routeFor(config, home);
+	const rename: Rename = (dir) => route(dir).path;
+	const moves = movesOf(config, home);
 	const copies: Copy[] = [];
 	const leftBehind: string[] = [];
 	const sessionProfiles = new Map<string, string>();
 	for (const name of await list(join(source, "projects"))) {
-		const transcripts = await readTranscripts(join(source, "projects", name));
-		const profile =
-			transcripts.cwd === undefined
-				? profileForProjectName(config, name, home)
-				: profileForDir(config, transcripts.cwd, home);
-		copies.push({ profile, item: `projects/${name}` });
-		for (const id of transcripts.sessions) sessionProfiles.set(id, profile);
+		const { cwd, sessions } = await readTranscripts(
+			join(source, "projects", name),
+		);
+		const copy = projectCopy(name, cwd, moves, (dir) => {
+			if (dir !== undefined) return route(dir).profile;
+			return profileForProjectName(config, name, home);
+		});
+		copies.push({ ...copy, rename });
+		for (const id of sessions) sessionProfiles.set(id, copy.profile);
 	}
 	for (const id of await list(join(source, "file-history"))) {
 		const item = `file-history/${id}`;
 		const profile = sessionProfiles.get(id);
 		if (profile === undefined) leftBehind.push(item);
-		else copies.push({ profile, item });
+		else copies.push({ profile, item, as: item });
 	}
-	const history = await splitHistory(
-		join(source, "history.jsonl"),
-		config,
-		home,
-	);
-	const state = await splitState(from.state, config, home);
+	const history = await splitHistory(join(source, "history.jsonl"), route);
+	const state = await splitState(from.state, route);
 	return { copies, history, state, leftBehind };
 }
 
-/** The `projects` and `githubRepoPaths` of a .claude.json, grouped by the profile for each path. */
+/**
+ * Where a project dir goes. A move covers it through its transcripts' cwd,
+ * or through its name when they record none, and then renames it; otherwise
+ * `bound` picks the profile from the cwd, or from the name when it's absent.
+ */
+function projectCopy(
+	name: string,
+	cwd: string | undefined,
+	moves: Step[],
+	bound: (cwd: string | undefined) => string,
+): Copy {
+	const item = `projects/${name}`;
+	const byCwd = cwd === undefined ? [] : chainFor(moves, cwd);
+	const chain =
+		byCwd.length > 0 ? byCwd : chainForName(moves, name, cwd !== undefined);
+	const last = chain.at(-1);
+	if (last === undefined) return { profile: bound(cwd), item, as: item };
+	return {
+		profile: last.profile,
+		item,
+		as: `projects/${movedFolder(chain, name)}`,
+	};
+}
+
+/**
+ * The `projects` and `githubRepoPaths` of a .claude.json, grouped by the
+ * profile for each path and renamed where a move took it.
+ */
 async function splitState(
 	path: string,
-	config: ProfileConfig,
-	home: string,
+	route: (dir: string) => Route,
 ): Promise<Map<string, ProjectState>> {
 	const raw = await readJson(path);
 	const groups = new Map<string, ProjectState>();
 	const group = (dir: string) => {
-		const profile = profileForDir(config, dir, home);
+		const { profile } = route(dir);
 		let state = groups.get(profile);
 		if (state === undefined) {
 			state = { projects: {}, githubRepoPaths: {} };
@@ -207,21 +256,30 @@ async function splitState(
 			paths[repo] = [...(paths[repo] ?? []), dir];
 		}
 	}
-	return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)));
+	const rename: Rename = (dir) => route(dir).path;
+	return new Map(
+		[...groups]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([profile, state]) => [profile, renamedState(state, rename)]),
+	);
 }
 
-/** The lines of a history.jsonl, grouped by the profile for their `project`. */
+/**
+ * The lines of a history.jsonl, grouped by the profile for their `project`
+ * and renamed where a move took it.
+ */
 async function splitHistory(
 	path: string,
-	config: ProfileConfig,
-	home: string,
+	route: (dir: string) => Route,
 ): Promise<Map<string, string[]>> {
 	const groups = new Map<string, string[]>();
+	const rename: Rename = (dir) => route(dir).path;
 	for (const line of await readLines(path)) {
 		const project = parseLine(line)?.project;
 		if (typeof project !== "string") continue;
-		const profile = profileForDir(config, project, home);
-		groups.set(profile, [...(groups.get(profile) ?? []), line]);
+		const { profile } = route(project);
+		const renamed = renamedHistoryLine(line, rename);
+		groups.set(profile, [...(groups.get(profile) ?? []), renamed]);
 	}
 	return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -248,18 +306,44 @@ function profileForProjectName(
 	return best?.profile ?? config.default;
 }
 
-/** Copies each file under `from` to `to`, unless `to` already has a copy at least as new. */
-async function copyNewer(from: string, to: string): Promise<void> {
+/**
+ * Copies each file under `from` to `to`, unless `to` already has a copy at
+ * least as new. With `rename`, each transcript's cwds are renamed on the way,
+ * and the copy keeps the source's time so a rerun sees it as in place.
+ */
+async function copyNewer(
+	from: string,
+	to: string,
+	rename?: Rename,
+): Promise<void> {
 	await mkdir(to, { recursive: true });
 	for (const entry of await readdir(from, { withFileTypes: true })) {
 		const source = join(from, entry.name);
 		const target = join(to, entry.name);
 		if (entry.isDirectory()) {
-			await copyNewer(source, target);
+			await copyNewer(source, target, rename);
 		} else if (!(await isAsNew(target, source))) {
-			await cp(source, target, { preserveTimestamps: true });
+			await copyFile(source, target, rename);
 		}
 	}
+}
+
+/**
+ * Copies one file with its times. With `rename`, a transcript whose cwds a
+ * move renames is written renamed, and keeps the source's times.
+ */
+async function copyFile(from: string, to: string, rename?: Rename) {
+	if (rename !== undefined && from.endsWith(".jsonl")) {
+		const text = await readFile(from, "utf8");
+		const renamed = renamedTranscript(text, rename);
+		if (renamed !== text) {
+			await writePrivate(to, renamed);
+			const { atime, mtime } = await stat(from);
+			await utimes(to, atime, mtime);
+			return;
+		}
+	}
+	await cp(from, to, { preserveTimestamps: true });
 }
 
 /** Whether `path` exists and is modified no earlier than `than`. */
