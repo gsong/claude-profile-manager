@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rename, rmdir } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { isListed, loadConfig, type ProfileConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { CcpError, UsageError } from "./errors.ts";
@@ -23,7 +23,7 @@ import { profileDir, profileForDir, resolveProfile } from "./resolve.ts";
 import { sessionIn } from "./sessions.ts";
 
 /**
- * `ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]`: moves
+ * `ccp move-records <dir> --to <profile> [--path <new dir>] [--apply [--include-name-matches]]`: moves
  * the records of `dir`, and of every directory below it, from the other
  * profiles into one profile. Without --apply it only prints the plan.
  */
@@ -48,12 +48,20 @@ export async function moveRecords(
 	}
 	const plan = await planMove(config, home, paths, options.to);
 	printPlan(plan, ctx);
-	if (plan.sources.some((source) => source.items.some((each) => each.byName))) {
+	const byName = plan.sources.flatMap((source) =>
+		source.items.filter((each) => each.byName),
+	).length;
+	if (byName > 0) {
 		ctx.stderr.write(
-			"(matched by name): the dir has no transcript, so only its name ties it to the directory. The name can't tell '/' from '-' or '.', so check it belongs before --apply.\n",
+			"(matched by name): the dir has no transcript, so only its name ties it to the directory. The name can't tell '/' from '-' or '.', so check it belongs, then add --include-name-matches to --apply.\n",
 		);
 	}
 	if (options.apply) {
+		if (byName > 0 && !options.includeNameMatches) {
+			throw new CcpError(
+				`${counted(byName, "project dir")} matched by name; check the plan, then run again with --apply --include-name-matches; nothing moved`,
+			);
+		}
 		await checkCanApply(plan, home, ctx);
 		await applyPlan(plan, home);
 	}
@@ -72,13 +80,15 @@ export async function moveRecords(
 }
 
 const usage =
-	"usage: ccp move-records <dir> --to <profile> [--path <new dir>] [--apply]";
+	"usage: ccp move-records <dir> --to <profile> [--path <new dir>] [--apply [--include-name-matches]]";
 
 interface Options {
 	dir: string;
 	to: string;
 	path?: string;
 	apply: boolean;
+	/** Lets --apply move the project dirs that only their name ties to the directory. */
+	includeNameMatches: boolean;
 }
 
 function parseArgs(args: string[]): Options {
@@ -86,16 +96,18 @@ function parseArgs(args: string[]): Options {
 	let to: string | undefined;
 	let path: string | undefined;
 	let apply = false;
+	let includeNameMatches = false;
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i] as string;
 		if (arg === "--apply") apply = true;
+		else if (arg === "--include-name-matches") includeNameMatches = true;
 		else if (arg === "--to" && args[i + 1] !== undefined) to = args[++i];
 		else if (arg === "--path" && args[i + 1] !== undefined) path = args[++i];
 		else if (!arg.startsWith("-") && dir === undefined) dir = arg;
 		else throw new UsageError(usage);
 	}
 	if (dir === undefined || to === undefined) throw new UsageError(usage);
-	return { dir, to, path, apply };
+	return { dir, to, path, apply, includeNameMatches };
 }
 
 /** The directory whose records move, and the path they take in the target. */
@@ -188,20 +200,29 @@ async function planSource(
 	const dir = paths.from;
 	const items: Item[] = [];
 	const sessions: string[] = [];
+	const folders: { name: string; cwd?: string; sessions: string[] }[] = [];
 	for (const name of await list(join(source, "projects"))) {
 		const transcripts = await readTranscripts(join(source, "projects", name));
+		folders.push({ name, ...transcripts });
+	}
+	const historyLines = await readLines(join(source, "history.jsonl"));
+	const rawState = await readJson(join(source, ".claude.json"));
+	const known = knownPaths(folders, historyLines, rawState);
+	for (const { name, cwd, ...transcripts } of folders) {
 		// A dir matches when its name is the directory's, since /resume finds
 		// sessions by that name, even if its transcripts record an older path
 		// or none. Below the directory its transcripts' cwd decides. A dir with
-		// no transcript, such as one holding only memory, falls back to its
-		// name. Names are lossy, so the plan flags that match.
-		const { cwd } = transcripts;
-		const byName =
-			cwd === undefined && name.startsWith(`${projectDirName(dir)}-`);
-		const matches =
-			name === projectDirName(dir) ||
-			(cwd !== undefined && isAtOrBelow(cwd, dir)) ||
-			byName;
+		// no transcript, such as one holding only memory, has only its name,
+		// which is lossy: a path the profile records or the disk holds settles
+		// it, and the plan flags a dir nothing settles.
+		let matches = name === projectDirName(dir);
+		let byName = false;
+		if (!matches && cwd !== undefined) matches = isAtOrBelow(cwd, dir);
+		else if (!matches) {
+			const owner = await ownerOfName(name, dir, known);
+			matches = owner !== "elsewhere";
+			byName = owner === "unknown";
+		}
 		if (!matches) continue;
 		items.push({
 			item: `projects/${name}`,
@@ -216,22 +237,79 @@ async function planSource(
 			items.push({ item, as: item });
 		}
 	}
-	const history = (await readLines(join(source, "history.jsonl"))).filter(
-		(line) => {
-			const project = parseLine(line)?.project;
-			return typeof project === "string" && isAtOrBelow(project, dir);
-		},
-	);
-	const state = await stateAtOrBelow(join(source, ".claude.json"), dir);
+	const history = historyLines.filter((line) => {
+		const project = parseLine(line)?.project;
+		return typeof project === "string" && isAtOrBelow(project, dir);
+	});
+	const state = stateAtOrBelow(rawState, dir);
 	return { items, history, state };
 }
 
-/** The `projects` entries and `githubRepoPaths` paths of a .claude.json at or below `dir`. */
-async function stateAtOrBelow(
-	path: string,
+/**
+ * The paths a profile records: its transcripts' cwds, its history.jsonl
+ * projects, and the paths in its .claude.json.
+ */
+function knownPaths(
+	folders: { cwd?: string }[],
+	history: string[],
+	state: Record<string, unknown> | undefined,
+): string[] {
+	const paths = new Set<string>();
+	for (const { cwd } of folders) if (cwd !== undefined) paths.add(cwd);
+	for (const line of history) {
+		const project = parseLine(line)?.project;
+		if (typeof project === "string") paths.add(project);
+	}
+	for (const path of Object.keys((state?.projects ?? {}) as object)) {
+		paths.add(path);
+	}
+	const repos = (state?.githubRepoPaths ?? {}) as Record<string, string[]>;
+	for (const each of Object.values(repos))
+		for (const path of each) paths.add(path);
+	return [...paths];
+}
+
+/**
+ * Who a project dir `name` with no transcript belongs to: a path at or below
+ * `dir` ("below"), another path, such as the sibling `src/app-c` of
+ * `src/app` ("elsewhere"), or nothing known ("unknown"). A path the profile
+ * records under that exact name decides first. Otherwise a sibling whose own
+ * name `name` starts with, among the recorded paths or on disk, claims it.
+ */
+async function ownerOfName(
+	name: string,
 	dir: string,
-): Promise<ProjectState> {
-	const raw = await readJson(path);
+	known: string[],
+): Promise<"below" | "elsewhere" | "unknown"> {
+	const prefix = `${projectDirName(dir)}-`;
+	if (!name.startsWith(prefix)) return "elsewhere";
+	const exact = known.find((path) => projectDirName(path) === name);
+	if (exact !== undefined) {
+		return isAtOrBelow(exact, dir) ? "below" : "elsewhere";
+	}
+	const siblings = known.filter((path) => !isAtOrBelow(path, dir));
+	const parent = dirname(dir);
+	for (const entry of await list(parent)) {
+		const sibling = join(parent, entry);
+		if (sibling !== dir && entry.startsWith(basename(dir))) {
+			siblings.push(sibling);
+		}
+	}
+	const owned = siblings.some((path) => {
+		const own = projectDirName(path);
+		return (
+			own.length >= prefix.length &&
+			(name === own || name.startsWith(`${own}-`))
+		);
+	});
+	return owned ? "elsewhere" : "unknown";
+}
+
+/** The `projects` entries and `githubRepoPaths` paths of a .claude.json at or below `dir`. */
+function stateAtOrBelow(
+	raw: Record<string, unknown> | undefined,
+	dir: string,
+): ProjectState {
 	const state: ProjectState = { projects: {}, githubRepoPaths: {} };
 	const projects = (raw?.projects ?? {}) as Record<string, unknown>;
 	for (const [path, settings] of Object.entries(projects)) {
