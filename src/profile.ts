@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { loadConfig } from "./config.ts";
 import type { Context } from "./context.ts";
-import { CcpError } from "./errors.ts";
+import { CcpError, UsageError } from "./errors.ts";
 import { homeOf, spelledUnderHome } from "./launch.ts";
 import { resolveProfile } from "./resolve.ts";
 
@@ -15,16 +15,20 @@ export async function printProfile(
 	args: string[],
 	ctx: Context,
 ): Promise<number> {
-	const [dir = "."] = args;
+	const [dir = ".", ...extra] = args;
+	// A script's empty or unquoted variable must not get another dir's answer.
+	if (dir === "" || extra.length > 0) {
+		throw new UsageError("usage: ccp profile [dir]");
+	}
 	const home = homeOf(ctx);
 	const config = await loadConfig(home, ctx.machineName);
-	const cwd = await spelledUnderHome(
+	const target = await spelledUnderHome(
 		await realDir(resolve(ctx.cwd, dir)),
 		home,
 	);
-	const resolution = resolveProfile({ config, env: {}, cwd, home });
+	const resolution = resolveProfile({ config, env: {}, cwd: target, home });
 	if (resolution.kind === "passthrough") {
-		throw new CcpError(`no profile for ${cwd}`);
+		throw new CcpError(`no profile for ${target}`);
 	}
 	ctx.stdout.write(`${resolution.name}\n`);
 	return 0;
