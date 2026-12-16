@@ -9,7 +9,7 @@ One claude.ai organization login, such as an employer's, a client's or a persona
 _Avoid_: Login, org, subscription
 
 **Profile**:
-A named Claude config directory that holds exactly one account's login, history and plugins. Each account has one profile.
+A named Claude config directory that holds exactly one account's login, history and plugins. An account usually has one profile, but can have several.
 _Avoid_: Config dir, environment, workspace
 
 **Default profile**:

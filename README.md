@@ -20,6 +20,13 @@ Each account gets a **profile**: a directory under `~/.claude-profiles/<name>`. 
 
 What differs per account goes in the profile's **overlay**, a Claude settings file passed with `--settings`. Claude Code merges `enabledPlugins` and `extraKnownMarketplaces` key by key on top of the shared `settings.json`, so the overlay only lists what it adds or turns off. We checked that merge with a prototype.
 
+Two profiles can also share one account. Give both the same `org` in the profile config, and run `/login` once in each. This splits one account's work into separate contexts:
+
+- **Separate:** history, project memory, plugins, label and overlay.
+- **Still common to both:** the account's usage limits and the shared config.
+
+We haven't run two profiles on one account side by side yet.
+
 A `claude` shim sits ahead of the real binary on your PATH ([ADR 0002](docs/adr/0002-claude-shim-picks-profile.md)). Every start goes through it, including starts from other tools. It picks the profile in this order:
 
 1. A `CLAUDE_CONFIG_DIR` that is already set.
