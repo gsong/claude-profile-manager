@@ -103,6 +103,21 @@ test.each(["src/nope", "file"])(
 	},
 );
 
+test.each([
+	["an empty dir", [""]],
+	["a second dir", ["src/client-a", "extra"]],
+])("ccp profile with %s is a usage error", async (_, args) => {
+	await using harness = await createHarness();
+	await harness.writeConfig(bound);
+	await project(harness, "src/client-a");
+
+	expect(await harness.run(["profile", ...args])).toMatchObject({
+		exitCode: 2,
+		stdout: "",
+		stderr: "ccp: usage: ccp profile [dir]\nRun 'ccp --help' for usage.\n",
+	});
+});
+
 test("ccp profile fails when the default isn't listed", async () => {
 	await using harness = await createHarness();
 	await harness.writeConfig(twoProfiles.replace('"work"', '"gone"'));
