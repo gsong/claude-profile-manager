@@ -7,6 +7,7 @@ import { launchProfile, runShim } from "./launch.ts";
 import { migrate } from "./migrate.ts";
 import { moveRecords } from "./move-records.ts";
 import { newProfile } from "./new.ts";
+import { printProfile } from "./profile.ts";
 
 /** Runs one ccp command and returns its exit code. */
 export async function main(args: string[], ctx: Context): Promise<number> {
@@ -55,6 +56,9 @@ async function dispatch(args: string[], ctx: Context): Promise<number> {
 	if (command === "new") {
 		return newProfile(rest, ctx);
 	}
+	if (command === "profile") {
+		return printProfile(rest, ctx);
+	}
 	if (command.startsWith("-")) {
 		throw new UsageError(`unknown command '${command}'`);
 	}
@@ -68,6 +72,8 @@ Usage:
   ccp <profile> [command...]     Run a command, claude by default, under a profile
   ccp new <profile>              Make a profile's directory and link the shared config
   ccp bind <profile> [dir]       Bind a directory, the current one by default, to a profile
+  ccp profile [dir]              Print the profile claude starts under in a directory,
+                                 the current one by default
   ccp migrate [--from <dir>] [--apply]
                                  Copy history from ~/.claude, or <dir>, into the
                                  profiles by binding; without --apply, only show the plan
