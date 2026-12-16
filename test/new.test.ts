@@ -141,25 +141,30 @@ test("ccp new without a name is a usage error", async () => {
 	});
 });
 
-test.each([["bind"], ["install-shim"], ["../escape"], ["Work"], ["-x"]])(
-	"ccp new refuses the profile name %s",
-	async (name) => {
-		await using harness = await createHarness();
-		await harness.writeConfig(
-			`${twoProfiles}\n[profiles.${JSON.stringify(name)}]\norg = "o"\nlabel = "L"\n`,
-		);
+test.each([
+	["bind"],
+	["profile"],
+	["move-records"],
+	["install-shim"],
+	["../escape"],
+	["Work"],
+	["-x"],
+])("ccp new refuses the profile name %s", async (name) => {
+	await using harness = await createHarness();
+	await harness.writeConfig(
+		`${twoProfiles}\n[profiles.${JSON.stringify(name)}]\norg = "o"\nlabel = "L"\n`,
+	);
 
-		const result = await harness.run(["new", name]);
+	const result = await harness.run(["new", name]);
 
-		expect(result.exitCode).toBe(2);
-		expect(result.stderr).toStartWith(
-			`ccp: can't use '${name}' as a profile name; use lowercase letters, digits and dashes, and not a ccp command (new, bind, migrate, install-shim)\n`,
-		);
-		expect(
-			await readdir(join(harness.home, ".claude-profiles")).catch(() => []),
-		).toEqual([]);
-	},
-);
+	expect(result.exitCode).toBe(2);
+	expect(result.stderr).toStartWith(
+		`ccp: can't use '${name}' as a profile name; use lowercase letters, digits and dashes, and not a ccp command (new, bind, profile, migrate, move-records, install-shim)\n`,
+	);
+	expect(
+		await readdir(join(harness.home, ".claude-profiles")).catch(() => []),
+	).toEqual([]);
+});
 
 test("ccp new links a shared item below a subdirectory, making its parent", async () => {
 	await using harness = await createHarness();

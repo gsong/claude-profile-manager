@@ -65,7 +65,14 @@ export async function newProfile(
 }
 
 /** ccp's subcommands, which `ccp <profile>` can't reach as profile names. */
-export const subcommands = ["new", "bind", "migrate", "install-shim"];
+export const subcommands = [
+	"new",
+	"bind",
+	"profile",
+	"migrate",
+	"move-records",
+	"install-shim",
+];
 
 /** Throws a usage error unless `name` can name a profile and its directory. */
 function checkProfileName(name: string): void {
