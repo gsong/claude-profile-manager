@@ -4,6 +4,7 @@ import {
 	mkdir,
 	readdir,
 	readlink,
+	realpath,
 	symlink,
 	writeFile,
 } from "node:fs/promises";
@@ -190,4 +191,56 @@ test("ccp new treats an Object property name, such as constructor, as unlisted",
 	expect(result.stderr).toStartWith(
 		"ccp: no profile 'constructor' in config.toml",
 	);
+});
+
+/**
+ * Makes ~/.claude/<item> a relative link to a file in a dotfiles repo, as stow
+ * does, and gives the real path of that file.
+ */
+async function addStowedFile(harness: Harness, item: string): Promise<string> {
+	const repoFile = join(harness.home, ".dotfiles/.claude", item);
+	await mkdir(join(repoFile, ".."), { recursive: true });
+	await writeFile(repoFile, "{}");
+	await mkdir(join(harness.home, ".claude"), { recursive: true });
+	await symlink(
+		join("../.dotfiles/.claude", item),
+		join(harness.home, ".claude", item),
+	);
+	return realpath(repoFile);
+}
+
+test("ccp new links a shared file that is itself a link straight to the real file", async () => {
+	// Claude Code saves settings by resolving one link and renaming over the
+	// path it finds. Through two links, that replaces ~/.claude/settings.json
+	// with a plain file; through one, the save lands in the real file.
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	const realSettings = await addStowedFile(harness, "settings.json");
+	await addShared(harness, "skills/");
+	const shared = join(harness.home, ".claude");
+
+	const result = await harness.run(["new", "work"]);
+
+	expect(result.exitCode).toBe(0);
+	expect(await linksIn(join(harness.home, ".claude-profiles/work"))).toEqual({
+		"settings.json": realSettings,
+		skills: join(shared, "skills"),
+	});
+});
+
+test("running ccp new again moves a file link that goes through ~/.claude to the real file", async () => {
+	await using harness = await createHarness();
+	await harness.writeConfig(twoProfiles);
+	const realSettings = await addStowedFile(harness, "settings.json");
+	const dir = join(harness.home, ".claude-profiles/work");
+	await mkdir(dir, { recursive: true });
+	await symlink(
+		join(harness.home, ".claude/settings.json"),
+		join(dir, "settings.json"),
+	);
+
+	const result = await harness.run(["new", "work"]);
+
+	expect(result.exitCode).toBe(0);
+	expect(await readlink(join(dir, "settings.json"))).toBe(realSettings);
 });

@@ -98,7 +98,7 @@ git clone <your private profile config repo> ~/.config/claude-profiles
 
 Skip this step if `~/.claude-profiles` doesn't exist yet.
 
-`ccp new` links shared items such as `settings.json` and `skills/` into the profile dir. It refuses to replace a real file or directory with a link, so earlier experiments with `CLAUDE_CONFIG_DIR` can block it. Move those items aside, outside the profile dir. Keep the login, `.claude.json` and history where they are.
+`ccp new` links shared items such as `settings.json` and `skills/` into the profile dir. It refuses to replace a real file or directory with a link, so earlier experiments with `CLAUDE_CONFIG_DIR` can block it. When a shared file in `~/.claude` is itself a link, as stow makes, the profile links straight to the real file. Claude Code saves settings by following one link and replacing the file it finds, so a second link would be overwritten with a plain copy. Running `ccp new` again moves older links that go through `~/.claude`. Move those items aside, outside the profile dir. Keep the login, `.claude.json` and history where they are.
 
 ### 5. Make the profiles and log in
 
