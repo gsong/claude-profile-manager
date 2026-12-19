@@ -4,7 +4,7 @@ Run Claude Code under several claude.ai accounts at once: one account per termin
 
 ## Status
 
-Version 0.4.0 adds `ccp profile [dir]`, which prints the profile that `claude` starts under in a directory, so scripts needn't parse `config.toml`. ccp runs on macOS on Apple silicon only. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/).
+Version 0.4.1 makes `ccp new` link a shared file that is itself a link, such as a stowed `settings.json`, straight to the real file, so Claude Code's settings saves reach it. ccp runs on macOS on Apple silicon only. The terms are in [GLOSSARY.md](GLOSSARY.md), and the decisions are in [docs/adr/](docs/adr/).
 
 ## The problem
 
